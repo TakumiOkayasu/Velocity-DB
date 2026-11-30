@@ -287,6 +287,9 @@ jobs:
           Write-Host "Updated vcpkg baseline to $env:NEW_SHA"
           Get-Content vcpkg.json
 
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: steps.check-pr.outputs.skip == 'false'
+
       - name: Setup MSVC
         if: steps.check-pr.outputs.skip == 'false'
         uses: ./.github/actions/setup-msvc
