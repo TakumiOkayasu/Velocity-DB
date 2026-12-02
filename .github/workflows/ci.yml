@@ -24,15 +24,23 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      MISE_DATA_DIR: ${{ github.workspace }}/.ci-mise
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
+      - name: Cache clang-format
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
+        with:
+          path: ${{ env.MISE_DATA_DIR }}/installs/github-llvm-llvm-project/*/bin/clang-format${{ runner.os == 'Windows' && '.exe' || '' }}
+          key: clang-format-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'mise.lock') }}
 
       - name: Install locked LLVM
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
+          cache: false
           minimum_release_age: 24h
           # Exercise script-side resolution, without activating LLVM in the shell.
           install_args: --locked github:llvm/llvm-project
@@ -170,11 +178,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
       - name: Require all frontend platforms to pass
         run: >-
-          uv run --locked python scripts/check_ci_results.py
+          python3 scripts/check_ci_results.py
           --frontend-result "${{ needs.build-frontend-platform.result }}"
 
   # Backend build on Windows (depends on C++ lint only)
@@ -204,36 +210,13 @@ jobs:
       - name: Setup MSVC Developer Environment
         uses: ./.github/actions/setup-msvc
 
-      - name: Install ccache
-        run: choco install ccache -y
-
-      - name: Setup ccache
-        run: |
-          echo "CC=cl.exe" >> $env:GITHUB_ENV
-          echo "CXX=cl.exe" >> $env:GITHUB_ENV
-          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> $env:GITHUB_ENV
-          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> $env:GITHUB_ENV
-
-      - name: Cache ccache
+      - name: Cache vcpkg binaries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
         with:
-          path: ~\.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('**/*.cpp', '**/*.h') }}
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-binaries-${{ env.VELOCITYDB_TOOLCHAIN_KEY }}-${{ hashFiles('vcpkg.json', 'mise.lock') }}
           restore-keys: |
-            ccache-${{ runner.os }}-
-
-      - name: Cache CMake build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
-        with:
-          path: |
-            build/_deps
-            build/third_party
-            build/CMakeCache.txt
-            build/CMakeFiles
-            build/**/*.dir
-          key: cmake-v3-ninja-${{ runner.os }}-${{ env.VELOCITYDB_TOOLCHAIN_KEY }}-${{ hashFiles('CMakeLists.txt', 'backend/CMakeLists.txt', 'third_party/CMakeLists.txt', 'vcpkg.json') }}
-          restore-keys: |
-            cmake-v3-ninja-${{ runner.os }}-${{ env.VELOCITYDB_TOOLCHAIN_KEY }}-
+            vcpkg-binaries-${{ env.VELOCITYDB_TOOLCHAIN_KEY }}-
 
       - name: Configure and build backend
         run: uv run --locked scripts/pdg.py build backend
@@ -258,8 +241,6 @@ jobs:
       github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
       needs.build-frontend.result == 'success' && needs.build-backend.result == 'success'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-
       - name: Download frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -293,11 +274,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
       - name: Check all jobs passed
         run: >-
-          uv run --locked python scripts/check_ci_results.py
+          python3 scripts/check_ci_results.py
           --lint-cpp "${{ needs.lint-cpp.result }}"
           --lint-frontend "${{ needs.lint-frontend.result }}"
           --build-frontend "${{ needs.build-frontend.result }}"
