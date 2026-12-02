@@ -44,12 +44,16 @@ def cmd_build(args: argparse.Namespace) -> bool:
     build_type: str = args.type
     parallel: bool = args.parallel
 
+    if args.skip_typecheck and target != "frontend":
+        print("ERROR: --skip-typecheck is only supported for build frontend", file=sys.stderr)
+        return False
+
     if target == "backend":
         return build.build_backend(
             environment=WindowsMsvcEnvironment(), build_type=build_type, clean=clean
         )
     elif target == "frontend":
-        return build.build_frontend(clean=clean)
+        return build.build_frontend(clean=clean, skip_typecheck=args.skip_typecheck)
     elif target == "all":
         return build.build_all(
             environment=WindowsMsvcEnvironment(),
@@ -433,6 +437,11 @@ def main() -> None:
     )
     build_parser.add_argument(
         "--clean", "-c", action="store_true", help="Clean build (remove old artifacts)"
+    )
+    build_parser.add_argument(
+        "--skip-typecheck",
+        action="store_true",
+        help="Bundle frontend after type checking the same sources and dependencies",
     )
     build_parser.add_argument(
         "--type",

@@ -52,25 +52,27 @@ def test_official_llvm_without_activation(tmp_path: Path, monkeypatch: pytest.Mo
     assert lint.lint_cpp()
 
     # Identical LF inputs produce a per-source digest manifest for cross-OS comparison.
-    manifest = {}
-    sources = sorted(
-        path for path in (root / "backend").rglob("*") if path.suffix in {".cpp", ".h"}
-    )
+    output = os.environ.get("VELOCITYDB_FORMAT_MANIFEST")
+    if not output:
+        return
+
+    backend = tmp_path / "backend"
+    shutil.copytree(root / "backend", backend)
+    shutil.copyfile(root / ".clang-format", tmp_path / ".clang-format")
+    sources = sorted(path for path in backend.rglob("*") if path.suffix in {".cpp", ".h"})
     assert sources
     for source in sources:
         data = source.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
-        formatted = subprocess.run(
-            [str(binary), "--style=file", f"--assume-filename={source}"],
-            input=data,
-            capture_output=True,
-            check=True,
-        ).stdout
-        manifest[source.relative_to(root).as_posix()] = hashlib.sha256(formatted).hexdigest()
-    output = os.environ.get("VELOCITYDB_FORMAT_MANIFEST")
-    if output:
-        Path(output).write_text(
-            json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
-        )
+        source.write_bytes(data)
+
+    file_args = [source.relative_to(tmp_path).as_posix() for source in sources]
+    subprocess.run([str(binary), "--style=file", "-i", *file_args], cwd=tmp_path, check=True)
+    manifest = {
+        path: hashlib.sha256((tmp_path / path).read_bytes()).hexdigest() for path in file_args
+    }
+    Path(output).write_text(
+        json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])

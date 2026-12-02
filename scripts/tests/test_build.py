@@ -14,6 +14,24 @@ from _lib import build as build_mod
 from _lib.build import _ensure_vcpkg, _migrate_to_local_vcpkg, _read_vcpkg_baseline
 
 
+@pytest.mark.parametrize(
+    ("options", "command"), [({}, ("build",)), ({"skip_typecheck": True}, ("vp", "build"))]
+)
+def test_frontend_build_only_skips_typecheck_when_requested(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: dict[str, bool],
+    command: tuple[str, ...],
+) -> None:
+    runtime = Mock(spec=build_mod.utils.FrontendRuntime)
+    runtime.run.return_value = True
+    monkeypatch.setattr(build_mod.utils, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(build_mod.utils, "ensure_frontend_deps", lambda **_: runtime)
+
+    assert build_mod.build_frontend(**options)
+    runtime.run.assert_called_once_with(*command, out=None)
+
+
 def test_build_all_runs_sequentially_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
