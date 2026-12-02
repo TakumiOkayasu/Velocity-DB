@@ -92,6 +92,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
 
       - name: Install locked Node and Bun
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -101,7 +103,7 @@ jobs:
           export_path: true
 
       - name: Lint and Type Check
-        run: uv run --locked scripts/pdg.py lint frontend
+        run: uv run --locked --no-dev scripts/pdg.py lint frontend
 
   # Compatibility job for branch protection rules
   lint:
@@ -126,6 +128,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
 
       - name: Install locked Node and Bun
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -135,10 +139,11 @@ jobs:
           export_path: true
 
       - name: Build frontend
-        run: uv run --locked scripts/pdg.py build frontend
+        # The lint matrix already type-checked this revision on both platforms.
+        run: uv run --locked --no-dev scripts/pdg.py build frontend --skip-typecheck
 
       - name: Test frontend
-        run: uv run --locked scripts/pdg.py test frontend
+        run: uv run --locked --no-dev scripts/pdg.py test frontend
 
       - name: Install Chromium for browser smoke tests
         if: runner.os == 'Linux'

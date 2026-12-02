@@ -25,7 +25,9 @@ _VCPKG_AV_FAILURE_MARKERS = (
 )
 
 
-def build_frontend(clean: bool = False, out: TextIO | None = None) -> bool:
+def build_frontend(
+    clean: bool = False, out: TextIO | None = None, *, skip_typecheck: bool = False
+) -> bool:
     """Build the frontend."""
     project_root = utils.get_project_root()
     frontend_dir = project_root / "frontend"
@@ -53,9 +55,8 @@ def build_frontend(clean: bool = False, out: TextIO | None = None) -> bool:
         return False
 
     print("\n[Building...]", file=out)
-    success = pkg_info.run("build", out=out)
-
-    if not success:
+    command = ("vp", "build") if skip_typecheck else ("build",)
+    if not pkg_info.run(*command, out=out):
         print("\nERROR: Build failed", file=out)
         return False
 
