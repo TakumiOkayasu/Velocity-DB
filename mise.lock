@@ -79,12 +79,6 @@ specifiers = ["23.1.6"]
 asset_pattern = "LLVM-{{ version }}-Linux-X64.tar.zst"
 version_prefix = "llvmorg-"
 
-[tools."github:llvm/llvm-project"."platforms.linux-x64"]
-checksum = "sha256:59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
-url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.zst"
-url_api = "https://api.github.com/repos/llvm/llvm-project/releases/assets/760398335"
-provenance = "github-attestations"
-
 [tools."github:llvm/llvm-project"."platforms.linux-x64-baseline"]
 checksum = "sha256:59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
 url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.zst"
@@ -112,16 +106,40 @@ specifiers = ["23.1.6"]
 asset_pattern = "clang[+]llvm-{{ version }}-x86_64-pc-windows-msvc.tar.zst"
 version_prefix = "llvmorg-"
 
-[tools."github:llvm/llvm-project"."platforms.windows-x64"]
+[tools."github:llvm/llvm-project"."platforms.windows-x64-baseline"]
 checksum = "sha256:7623f582089983c1cb51030cf1996514b19464e5669099571b399e8543770155"
 url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/clang%2Bllvm-23.1.6-x86_64-pc-windows-msvc.tar.zst"
 url_api = "https://api.github.com/repos/llvm/llvm-project/releases/assets/759987142"
 provenance = "github-attestations"
 
-[tools."github:llvm/llvm-project"."platforms.windows-x64-baseline"]
-checksum = "sha256:7623f582089983c1cb51030cf1996514b19464e5669099571b399e8543770155"
-url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/clang%2Bllvm-23.1.6-x86_64-pc-windows-msvc.tar.zst"
-url_api = "https://api.github.com/repos/llvm/llvm-project/releases/assets/759987142"
+[[tools."github:llvm/llvm-project"]]
+version = "23.1.7"
+backend = "github:llvm/llvm-project"
+specifiers = ["23.1.7"]
+
+[tools."github:llvm/llvm-project".options]
+asset_pattern = "LLVM-{{ version }}-Linux-X64.tar.zst"
+version_prefix = "llvmorg-"
+
+[tools."github:llvm/llvm-project"."platforms.linux-x64"]
+checksum = "sha256:bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.zst"
+url_api = "https://api.github.com/repos/llvm/llvm-project/releases/assets/819327278"
+provenance = "github-attestations"
+
+[[tools."github:llvm/llvm-project"]]
+version = "23.1.7"
+backend = "github:llvm/llvm-project"
+specifiers = ["23.1.7"]
+
+[tools."github:llvm/llvm-project".options]
+asset_pattern = "clang[+]llvm-{{ version }}-x86_64-pc-windows-msvc.tar.zst"
+version_prefix = "llvmorg-"
+
+[tools."github:llvm/llvm-project"."platforms.windows-x64"]
+checksum = "sha256:525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.zst"
+url_api = "https://api.github.com/repos/llvm/llvm-project/releases/assets/819203140"
 provenance = "github-attestations"
 
 [[tools.ninja]]
