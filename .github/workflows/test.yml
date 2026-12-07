@@ -28,7 +28,7 @@ jobs:
         uses: ./.github/actions/setup-msvc
 
       - name: Install locked CMake and Ninja
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           minimum_release_age: 24h
           install_args: --locked cmake ninja
@@ -55,7 +55,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure --parallel -LE perf
 
       - name: Install locked Node and Bun
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           minimum_release_age: 24h
           install_args: --locked node bun
