@@ -189,14 +189,14 @@ jobs:
           --frontend-result "${{ needs.build-frontend-platform.result }}"
 
   # Backend build on Windows (depends on C++ lint only)
-  # Runs on: main branch push OR PR with 'test-backend' label
+  # Runs on: main branch push OR PR with 'test: backend' label
   build-backend:
     name: Build & Test Backend
     runs-on: windows-latest
     needs: lint-cpp
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) ||
-      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'test-backend'))
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'test: backend'))
     env:
       VCPKG_ROOT: ${{ github.workspace }}\vcpkg
       VCPKG_DISABLE_METRICS: '1'
