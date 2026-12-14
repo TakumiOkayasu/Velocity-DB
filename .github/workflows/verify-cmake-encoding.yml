@@ -1,0 +1,35 @@
+name: Verify CMake encoding for issue 862
+
+on:
+  push:
+    branches: [verify/issue-862-cmake-encoding]
+
+permissions:
+  contents: read
+
+jobs:
+  prefix-generation:
+    name: Compare prefix decoding on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install locked CMake and Ninja
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+        with:
+          minimum_release_age: 24h
+          install_args: --locked cmake ninja
+          export_path: true
+
+      - name: Compare isolated console conditions
+        run: python scripts/verify_cmake_encoding.py --output encoding-evidence
+
+      - name: Preserve experiment evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cmake-encoding-evidence
+          path: encoding-evidence/
+          retention-days: 7
+          if-no-files-found: error
