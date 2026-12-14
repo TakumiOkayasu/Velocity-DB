@@ -4,6 +4,8 @@ import ctypes
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO
 from uuid import UUID
@@ -13,6 +15,58 @@ from uuid import UUID
 FOLDERID_ProgramFilesX86 = UUID("7c5a40ef-a0fb-4bfc-874a-c0f2e0b9fa8e")
 # Windows SDK libloaderapi.h: restrict DLL loading to the system directory.
 LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800
+
+
+@contextmanager
+def msvc_console_encoding(out: TextIO | None = None) -> Iterator[None]:
+    """Temporarily use UTF-8 for CMake's shared console, restoring both code pages."""
+    if os.name != "nt":
+        yield
+        return
+
+    kernel32 = ctypes.WinDLL(
+        "kernel32.dll", use_last_error=True, winmode=LOAD_LIBRARY_SEARCH_SYSTEM32
+    )
+    for getter in (kernel32.GetConsoleCP, kernel32.GetConsoleOutputCP):
+        getter.argtypes = []
+        getter.restype = ctypes.c_uint
+    input_cp = kernel32.GetConsoleCP()
+    output_cp = kernel32.GetConsoleOutputCP()
+    if (input_cp, output_cp) == (0, 0):
+        print("[MSVC] Console code pages: no console (0/0)", file=out)
+        yield
+        return
+    if not input_cp or not output_cp:
+        raise OSError(f"Cannot read console code pages: input={input_cp}, output={output_cp}")
+
+    setters = (
+        (kernel32.SetConsoleCP, input_cp, "input"),
+        (kernel32.SetConsoleOutputCP, output_cp, "output"),
+    )
+    restore = []
+    try:
+        for setter, original, name in setters:
+            if original == 65001:
+                continue
+            setter.argtypes = [ctypes.c_uint]
+            setter.restype = ctypes.c_int
+            restore.append((setter, original, name))
+            if not setter(65001):
+                raise OSError(
+                    ctypes.get_last_error(), f"Cannot set console {name} code page to UTF-8"
+                )
+        print(
+            f"[MSVC] Console code pages: input={input_cp}, output={output_cp} -> 65001/65001",
+            file=out,
+        )
+        yield
+    finally:
+        failures = []
+        for setter, original, name in reversed(restore):
+            if not setter(original):
+                failures.append(f"{name}={original} (WinError {ctypes.get_last_error()})")
+        if failures:
+            raise OSError(f"Cannot restore console code pages: {', '.join(failures)}")
 
 
 def program_files_x86() -> Path:
@@ -116,15 +170,12 @@ class WindowsMsvcEnvironment:
         for line in result.stdout.splitlines():
             if "=" in line and not line.startswith("="):
                 key, _, value = line.partition("=")
-                if key.upper() != "VSLANG":
-                    env[key] = value
+                env["VSLANG" if key.upper() == "VSLANG" else key] = value
         env.pop("VELOCITYDB_VCVARS", None)
-        # Use the same ASCII /showIncludes prefix for CMake detection and Ninja builds.
-        # Keep the compiler's diagnostic language confined to the child environment.
-        env["VSLANG"] = "1033"
         normalized = {key.upper(): value for key, value in env.items()}
         if normalized.get("VISUALSTUDIOVERSION", "").split(".")[0] != "18":
             raise RuntimeError("vcvars64.bat did not activate Visual Studio 2026")
         print(f"MSVC toolset: {normalized.get('VCTOOLSVERSION', 'unknown')}", file=out)
         print(f"Windows SDK: {normalized.get('WINDOWSSDKVERSION', 'unknown')}", file=out)
+        print(f"VSLANG: {normalized.get('VSLANG') or '(not set)'}", file=out)
         return env
