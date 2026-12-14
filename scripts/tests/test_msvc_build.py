@@ -102,6 +102,19 @@ class MsvcBuildTest(unittest.TestCase):
         self.assertFalse(self.obj.exists())
         self.assertTrue(self.source.exists())
 
+    def test_obsolete_compiler_works_cache_keeps_generated_outputs(self) -> None:
+        """A cached WORKS result must not discard an unchanged toolchain's outputs.
+
+        Expected: legacy WORKS results do not delete unchanged build outputs.
+        Actual: cache cleanup is exercised with a legacy FALSE entry and real files.
+        """
+        cache = self.build_dir / "CMakeCache.txt"
+        cache.write_text("CMAKE_CXX_COMPILER_WORKS:INTERNAL=FALSE\n", encoding="utf-8")
+        build._clear_stale_cmake_cache(self.root, self.build_dir, self.env, out=io.StringIO())
+        self.assertTrue(cache.is_file())
+        self.assertTrue(self.pch.is_file())
+        self.assertTrue(self.obj.is_file())
+
     @unittest.skipUnless(os.name == "nt", "Requires a Windows MSVC installation")
     def test_installed_msvc_identity_is_readable(self) -> None:
         self.which.stop()

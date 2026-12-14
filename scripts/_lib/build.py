@@ -209,9 +209,7 @@ def _sync_vcpkg_to_baseline(project_root: Path, vcpkg_dir: Path, out: TextIO | N
 def _ensure_vcpkg(project_root: Path, out: TextIO | None = None) -> Path:
     """Ensure project-local vcpkg exists at <project_root>/vcpkg and is bootstrapped.
 
-    VS18 同梱 vcpkg-tool は古い detect_compiler portfile を持ち、CMake 4.2 の
-    `ninja -t recompact` 経路で `rules.ninja` 不在エラーを永続発生させる。
-    project-local の最新 vcpkg を持つことで VS 同梱 vcpkg を経路から完全排除する。
+    VS 同梱の checkout に依存せず、vcpkg.json の builtin-baseline と同期する。
 
     Idempotent: 既に有効な clone があれば clone/bootstrap をスキップする。
     """
@@ -340,14 +338,12 @@ def _find_ninja(env: dict[str, str]) -> Path | None:
     return Path(ninja) if ninja else None
 
 
-# VS の CMake 拡張に同梱された Ninja は単独実行非対応（`ninja -v` で失敗）。
-# PATH から拾われて CMAKE_MAKE_PROGRAM にキャッシュされると compiler test が失敗し、
-# CMAKE_CXX_COMPILER_WORKS=FALSE が毒として残り再 configure が連鎖失敗するため除外する。
+# VS 同梱 Ninja より、リポジトリで固定した Ninja を優先する。
 _VS_CMAKE_NINJA_MARKER = "CommonExtensions\\Microsoft\\CMake\\Ninja"
 
 
 def _strip_vs_cmake_ninja(env: dict[str, str]) -> None:
-    """env PATH から単独実行不可の VS CMake 内蔵 Ninja ディレクトリを除外する。"""
+    """env PATH から VS CMake 内蔵 Ninja ディレクトリを除外する。"""
     path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
     dirs = [d for d in env.get(path_key, "").split(";") if _VS_CMAKE_NINJA_MARKER not in d]
     env[path_key] = ";".join(dirs)
@@ -494,20 +490,6 @@ def _remove_path_within(path: Path, parent: Path) -> None:
         path.unlink()
 
 
-def _clear_cmake_scratch(project_root: Path, build_dir: Path, out: TextIO | None = None) -> None:
-    """前回の中断実行が残した不完全な TryCompile ディレクトリを除去する。
-
-    cmake 4.2 は TryCompile ディレクトリをパラメータハッシュで識別するため既存
-    ディレクトリを再利用し `ninja -t recompact` を実行する。前回実行が rules.ninja
-    を書かずに終了した場合 recompact が失敗する。CMakeScratch は cmake が毎回再生
-    成するため無条件クリアしても安全。
-    """
-    scratch_dir = build_dir / "CMakeFiles" / "CMakeScratch"
-    if scratch_dir.exists():
-        print("\n[CMake] Clearing CMakeScratch (stale TryCompile dirs).", file=out)
-        _remove_path_within(scratch_dir, project_root)
-
-
 def _clear_stale_cmake_cache(
     project_root: Path,
     build_dir: Path,
@@ -534,22 +516,17 @@ def _clear_stale_cmake_cache(
         and not _same_path(cached_path, current_path)
     ]
 
-    # キャッシュ済 CMAKE_MAKE_PROGRAM が今回選ぶ ninja と食い違うと、CMake は古い ninja を
-    # 再利用し、compiler test が失敗すると CMAKE_CXX_COMPILER_WORKS=FALSE が毒として残る。
-    # 以降の再 configure は try_compile で rules.ninja を生成できず `ninja -t recompact`
-    # が連鎖失敗する。どちらの兆候もキャッシュ破損なので検知したら全クリアする。
+    # 今回選ぶ Ninja とキャッシュ済みのパスが異なる場合は生成情報を更新する。
     if chosen_ninja is not None:
         cached_make = _read_cmake_cache_value(cache_path, "CMAKE_MAKE_PROGRAM")
         if cached_make and not _same_path(cached_make, str(chosen_ninja)):
             stale_entries.append("CMAKE_MAKE_PROGRAM")
-    if _read_cmake_cache_value(cache_path, "CMAKE_CXX_COMPILER_WORKS") == "FALSE":
-        stale_entries.append("CMAKE_CXX_COMPILER_WORKS")
 
     if not stale_entries:
         return
 
     print(
-        "\n[CMake] Detected stale/poisoned entries in build/CMakeCache.txt; clearing CMake cache.",
+        "\n[CMake] Detected changed tools in build/CMakeCache.txt; clearing CMake cache.",
         file=out,
     )
     print(f"  Stale entries: {', '.join(stale_entries)}", file=out)
@@ -620,17 +597,14 @@ def build_backend(
 
     print("\n[1/4] Setting up MSVC environment...", file=out)
     env = environment.activate(out=out)
-    # Use installed build tools instead of letting vcpkg fetch newer tool binaries.
-    # Without this, vcpkg may try to download CMake during compiler detection.
-    # project-local vcpkg を強制使用 (VS 同梱の古い vcpkg-tool を経路から完全排除)。
+    # project-local vcpkg を使用する。
     # vcvars64.bat が VCPKG_ROOT を VS 同梱 path に設定するためここで上書きする。
     vcpkg_dir = _ensure_vcpkg(project_root, out=out)
     env["VCPKG_ROOT"] = str(vcpkg_dir)
     env["VCPKG_DISABLE_METRICS"] = "1"
     _migrate_to_local_vcpkg(project_root, out=out)
 
-    # 単独実行不可の VS CMake 内蔵 Ninja を PATH から除外してから選定する。これを
-    # CMAKE_MAKE_PROGRAM に固定しないと、それがキャッシュされ compiler test を破壊する。
+    # VS CMake 内蔵 Ninja を PATH から除外し、mise の固定版を選定する。
     _strip_vs_cmake_ninja(env)
     try:
         cmake_path, ninja_path = _resolve_mise_build_tools(project_root, env, out=out)
@@ -648,9 +622,8 @@ def build_backend(
     except (OSError, RuntimeError) as error:
         print(f"\nERROR: Cannot prepare MSVC build: {error}", file=out)
         return False
-    # 選定した ninja と食い違う / 毒化したキャッシュを検知してクリアする。
+    # 選定したツールと異なるパスが残っているキャッシュをクリアする。
     _clear_stale_cmake_cache(project_root, build_dir, env, ninja_path, out=out)
-    _clear_cmake_scratch(project_root, build_dir, out=out)
 
     try:
         build_dir.mkdir(exist_ok=True)
@@ -673,14 +646,12 @@ def build_backend(
             cmake_ninja_path = _as_cmake_path(ninja_path)
             cmake_cmd.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={cmake_ninja_path}")
             print(f"Using Ninja from: {ninja_path}", file=out)
-        success, stderr = utils.run_command(
-            cmake_cmd, "CMake Configure", cwd=project_root, env=env, capture_output=True, out=out
+        success, _ = utils.run_command(
+            cmake_cmd, "CMake Configure", cwd=project_root, env=env, out=out
         )
         if not success:
             print("\nERROR: CMake configuration failed", file=out)
             _print_vcpkg_antivirus_diagnosis(project_root, out=out)
-            if stderr and out is None:
-                print(f"\n{stderr}")
             return False
 
         # Configure has succeeded in a tree with no incompatible compiler outputs.

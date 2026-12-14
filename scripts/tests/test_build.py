@@ -12,6 +12,68 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _lib import build as build_mod
 from _lib.build import _ensure_vcpkg, _migrate_to_local_vcpkg, _read_vcpkg_baseline
+from _lib.environment import BuildEnvironment
+
+
+@pytest.mark.parametrize("configure_exit", [0, 1])
+@pytest.mark.parametrize("buffered", [False, True])
+def test_backend_preserves_configure_output_and_stops_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    configure_exit: int,
+    buffered: bool,
+) -> None:
+    """Keep both CMake output streams on success and failure.
+
+    Expected: terminal and buffered builds each display diagnostics once;
+    a failed configure never starts compilation.
+    Actual: a real child process emits both streams through run_command.
+    Only tool discovery and the external CMake executable are substituted.
+    """
+    environment = Mock(spec=BuildEnvironment)
+    environment.activate.return_value = {}
+    monkeypatch.setattr(build_mod.utils, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(build_mod.utils, "check_build_tools", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(build_mod, "_ensure_vcpkg", lambda *_args, **_kwargs: tmp_path / "vcpkg")
+    monkeypatch.setattr(
+        build_mod,
+        "_resolve_mise_build_tools",
+        lambda *_args, **_kwargs: (Path(sys.executable), tmp_path / "ninja"),
+    )
+    monkeypatch.setattr(build_mod, "_msvc_fingerprint", lambda _env: "test compiler identity")
+    monkeypatch.setattr(build_mod.utils, "clear_webview2_cache", lambda *_args, **_kwargs: None)
+    run_command = build_mod.utils.run_command
+    phases: list[str] = []
+
+    def run(cmd: list[str], description: str, **kwargs: object) -> tuple[bool, str]:
+        if "--build" in cmd:
+            phases.append("build")
+            return True, ""
+        phases.append("configure")
+        program = (
+            "import sys; "
+            "print('compiler-identification-stdout'); "
+            "print('compiler-diagnostic-stderr', file=sys.stderr); "
+            f"sys.exit({configure_exit})"
+        )
+        return run_command([sys.executable, "-c", program], description, **kwargs)
+
+    monkeypatch.setattr(build_mod.utils, "run_command", run)
+    output = io.StringIO() if buffered else None
+
+    success = build_mod.build_backend(environment=environment, copy_frontend=False, out=output)
+
+    captured = capfd.readouterr()
+    displayed = output.getvalue() if output is not None else captured.out + captured.err
+    # The command banner also contains the child program, so match output lines.
+    assert displayed.splitlines().count("compiler-identification-stdout") == 1
+    assert displayed.splitlines().count("compiler-diagnostic-stderr") == 1
+    if buffered:
+        assert not captured.out
+        assert not captured.err
+    assert success is (configure_exit == 0)
+    assert phases == (["configure", "build"] if configure_exit == 0 else ["configure"])
 
 
 @pytest.mark.parametrize(
