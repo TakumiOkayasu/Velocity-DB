@@ -234,11 +234,35 @@ Norton が `CMakeCCompilerId.exe` を `Win64:MalwareX-gen [Trj]` として誤検
 ninja: error: build.ninja:35: loading 'CMakeFiles\rules.ninja': The system cannot find the file specified.
 ```
 
-[Issue #862](https://github.com/TakumiOkayasu/Velocity-DB/issues/862)では、build全体を再生成した後も、
-最上位projectのC++ ABI検出中にこのエラーが出た。CMake 4.4.3 / Ninja 1.13.2 / MSVC 14.52.37025という
-同じ表記のバージョンでは、[同日のmainのWindows CI](https://github.com/TakumiOkayasu/Velocity-DB/actions/runs/49190572413/job/151325196345)が成功している。
-実機とCIではVisual Studioのバージョンが異なり、コンソール設定やファイル操作の状態も未確認である。
-このエラーだけではvcpkgのバージョン、キャッシュ、ウイルス対策ソフトのどれが原因かは決められない。
+[Issue #862](https://github.com/TakumiOkayasu/Velocity-DB/issues/862)ではbuild全体を再生成した後も、
+最上位projectのC++ ABI検出中にこのエラーが出た。2026年12月14日の実機ログでは、
+日本語の`/showIncludes`の定型文がUTF-8へ変換されず、CP932のバイト列としてCMake内部に残っていた。
+この値をNinjaのrulesへ書く際にUTF-8からの変換が失敗し、完成した`rules.ninja`が残らない経路がある。
+
+ログには次の値が記録されている。YAML自体はUTF-8だが、CMakeの`\xXX`は元の1バイトを表す。
+先頭の`83 81 83 82`はCP932の「メモ」であり、有効なUTF-8ではない。
+
+```text
+Found prefix "\x83\x81\x83\x82: \x83C\x83\x93\x83N\x83\x8b\x81[\x83h \x83t\x83@\x83C\x83\x8b:  "
+```
+
+[Windowsでの最小再現](https://github.com/TakumiOkayasu/Velocity-DB/actions/runs/49222490488/job/151427096747)では、
+CMake 4.4.3 / Ninja 1.13.2にCP932の文字列を渡し、入力CP=65001 / 出力CP=932の条件でrules不在を確認した。
+実際のNinjaも同じ不在エラーで失敗し、CPを932/932にそろえた場合とASCII文字列の場合は成功した。
+この実験はMSVCやvcpkgを使用していない。実機の入力・出力CPの具体値は未採取である。
+
+実機のMSVCは19.52.37032.0、[#863の成功CI](https://github.com/TakumiOkayasu/Velocity-DB/actions/runs/49211722414/job/151393335569)は
+19.52.37029.0だった。両方のディレクトリ名が14.52.37025でも、同一のコンパイラではない。
+
+`pdg.py build backend` / `build all`は子プロセス環境で`VSLANG=1033`を指定し、
+configureとbuildの両方で英語の定型文を使う。親シェルの言語設定やコンソールのCPは変更しない。
+出力言語も既存のMSVC fingerprintに記録する。言語変更時と、言語を記録していない旧buildは
+一度再生成し、日本語で検出した定型文がキャッシュから再利用されることを防ぐ。
+
+直接CMakeやNinjaを実行する場合も、configureとbuildの両方へ同じ`VSLANG=1033`を渡す。
+言語変更後の最初のconfigureでは、失敗時の証拠を保存してから`--fresh`で再検出する。
+指定後も定型文が日本語のままなら、MSVCの英語リソースを確認し、必要に応じてVisual Studio Installerの
+Language packsでEnglishを追加する。環境変数の指定だけでは言語リソースは導入されない。
 
 CMake 4.4.3のNinja generatorはrulesとbuildのファイルを閉じてから`recompact`を実行する。
 ABI検出用の`TryCompile-*`は一意に生成され、古いScratchはCMake自身が起動時に削除する。
@@ -286,34 +310,37 @@ $env:VELOCITYDB_TEST_CMAKE = "1"
 mise exec cmake ninja -- uv run --locked python -m pytest scripts/tests/test_cmake_detection.py -q
 ```
 
-日本語の`/showIncludes`出力とコンソールの入出力コードページの不一致は、追加確認の候補である。
-CMakeの入力コードページによる出力解釈とrules書き込み時の変換が食い違う経路があるが、
-Issue #862の実機でその条件が成立するかは未確認である。言語やコードページを恒久変更する前に、
-上記の値、`CMAKE_CXX_CL_SHOWINCLUDES_PREFIX`を含む生成済み`CMakeCXXCompiler.cmake`、
-失敗したTryCompile内の`build.ninja`と`rules.ninja`の有無を確認する。
+再発時は上記のCPと`CMakeConfigureLog.yaml`の`Found prefix`を確認する。
+生成済みの`CMakeCXXCompiler.cmake`や失敗したTryCompileも残っていれば保存する。
+コンパイラ検出に失敗すると`CMakeCXXCompiler.cmake`はCMake自身に削除される場合があるため、
+このファイルがないことだけでは原因を判断できない。
 
 LinuxのCMake 4.4.3 / 公式Ninja 1.13.2 / GCC 14.2.0では、最小projectのconfigureとbuild、
 古いScratchの自動削除、リンク設定を直した後の再configureが成功した。
 検出を上書きした場合のABI情報欠落とリンク不能の見逃しは再現したが、元のrules不在は再現していない。
-このLinuxでの結果は、Windows/MSVCでの解消を保証しない。Issue #862の実機での解消確認は未実施である。
+このLinuxでの結果はWindows/MSVCでの解消を保証しない。
+Windowsの回帰テストでは、実MSVCの定型文が英語になり、ヘッダー変更後にNinjaが再ビルドすることも確認する。
+Issue #862の利用者の実機での修正後の確認は未実施である。
 
 参考: [try_compile](https://cmake.org/cmake/help/v4.4/command/try_compile.html)、
 [Ninja生成順序](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmGlobalNinjaGenerator.cxx)、
 [C++コンパイラ検出](https://github.com/Kitware/CMake/blob/v4.4.3/Modules/CMakeTestCXXCompiler.cmake)、
 [Cコンパイラ検出](https://github.com/Kitware/CMake/blob/v4.4.3/Modules/CMakeTestCCompiler.cmake)、
 [プロセス出力のデコード](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmProcessOutput.cxx)、
-[rulesへのprefix出力](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmLocalNinjaGenerator.cxx)。
+[rulesへのprefix出力](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmLocalNinjaGenerator.cxx)、
+[ログの文字コード](https://cmake.org/cmake/help/v4.4/manual/cmake-configure-log.7.html#text-block-encoding)、
+[Ninjaの依存関係検出と言語](https://github.com/ninja-build/ninja/issues/613)。
 
 ### MSVC更新後のC1853 (古いPCHの再利用)
 
 `fatal error C1853`で`cmake_pch.cxx.pch`が拒否される場合、以前のコンパイラで作成したPCHが残っている可能性がある。
 Issue #711ではC++の`/TP`指定でC++用PCHを使用しており、frontend lint・テスト・buildは成功した後、backendの差分ビルドで停止していた。
 
-`pdg.py build backend` / `build all`はMSVCの`cl.exe`、`c1xx.dll`、`c2.dll`のパスとSHA-256を
-`build/msvc-fingerprint.json`に記録する。同じパスでのバイナリ更新も検知し、コンパイラが変わった場合は
+`pdg.py build backend` / `build all`はMSVCの`cl.exe`、`c1xx.dll`、`c2.dll`のパスとSHA-256、出力言語`VSLANG`を
+`build/msvc-fingerprint.json`に記録する。同じパスでのバイナリ更新も検知し、コンパイラや出力言語が変わった場合は
 PCH・object・生成済み依存ライブラリを含む`build/`全体を再生成する。
 記録のない既存buildも初回だけ再生成するため、その回は依存関係の復元を含め通常より時間がかかる。
-`frontend/dist/`、ソース、project-local `vcpkg/`は保持される。コンパイラが同一なら差分ビルドを継続する。
+`frontend/dist/`、ソース、project-local `vcpkg/`は保持される。コンパイラと出力言語が同一なら差分ビルドを継続する。
 
 ```powershell
 uv run scripts/pdg.py build all
