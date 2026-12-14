@@ -60,6 +60,7 @@ FetchContent_Declare(
     URL https://github.com/stephenberry/glaze/archive/refs/tags/v5.0.0.tar.gz
     URL_HASH SHA256=37e4ab809f18c5497a35481f347c1ed63761324644e358d92a7a11fe647fd44a
     TLS_VERIFY OFF
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(glaze)
