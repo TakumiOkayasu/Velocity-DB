@@ -6,6 +6,8 @@ import os
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -26,7 +28,7 @@ class MsvcBuildTest(unittest.TestCase):
         self.compiler.parent.mkdir()
         for name in ("cl.exe", "c1xx.dll", "c2.dll"):
             self.compiler.with_name(name).write_bytes(b"old compiler")
-        self.env = {"PATH": str(self.compiler.parent), "VSLANG": "1033"}
+        self.env = {"PATH": str(self.compiler.parent), "VSLANG": "1041"}
         self.which = patch.object(build.shutil, "which", return_value=str(self.compiler))
         self.which.start()
         self.addCleanup(self.which.stop)
@@ -81,12 +83,12 @@ class MsvcBuildTest(unittest.TestCase):
         # Contract: a prefix detected in the previous language cannot be reused by Ninja.
         # Expected: the language change regenerates the build tree with unchanged compilers.
         # Verification: real cached compiler metadata and objects disappear; source remains.
-        old_language = self.env | {"VSLANG": "1041"}
+        old_language = self.env | {"VSLANG": "1033"}
         self.stamp.write_text(build._msvc_fingerprint(old_language), encoding="utf-8")
         compiler_info = self.build_dir / "CMakeFiles/4.4.3/CMakeCXXCompiler.cmake"
         compiler_info.parent.mkdir(parents=True)
         compiler_info.write_text(
-            'set(CMAKE_CXX_CL_SHOWINCLUDES_PREFIX "メモ: インクルード ファイル:  ")\n',
+            'set(CMAKE_CXX_CL_SHOWINCLUDES_PREFIX "Note: including file: ")\n',
             encoding="utf-8",
         )
 
@@ -94,6 +96,25 @@ class MsvcBuildTest(unittest.TestCase):
 
         self.assertFalse(self.build_dir.exists())
         self.assertTrue(self.source.is_file())
+
+    def test_removing_the_forced_language_discards_previous_outputs(self) -> None:
+        self.stamp.write_text(
+            build._msvc_fingerprint(self.env | {"VSLANG": "1033"}), encoding="utf-8"
+        )
+        self.env.pop("VSLANG")
+
+        self.prepare()
+
+        self.assertFalse(self.build_dir.exists())
+        self.assertTrue(self.source.is_file())
+
+    def test_language_key_casing_keeps_incremental_outputs(self) -> None:
+        self.env["vSlAnG"] = self.env.pop("VSLANG")
+
+        self.prepare()
+
+        self.assertTrue(self.pch.is_file())
+        self.assertTrue(self.obj.is_file())
 
     def test_legacy_and_corrupt_identity_rebuild(self) -> None:
         # The previous stamp schema recorded only compiler binaries, not their language.
@@ -159,6 +180,22 @@ class MsvcBuildTest(unittest.TestCase):
         # configure or compile must release it without changing the caller's Temp.
         inherited_temp = {"Temp": str(self.root / "missing user temp"), "tMp": "unused"}
         temp_dirs: list[Path] = []
+        console_active = False
+
+        @contextmanager
+        def console_scope(out: io.StringIO | None = None) -> Iterator[None]:
+            nonlocal console_active
+            self.assertFalse(console_active)
+            console_active = True
+            try:
+                yield
+            finally:
+                console_active = False
+
+        def ensure_vcpkg(*args: object, **kwargs: object) -> Path:
+            self.assertFalse(console_active)
+            return self.root / "vcpkg"
+
         for configure_ok, compile_ok in ((False, False), (True, False), (True, True)):
             with self.subTest(configure_ok=configure_ok, compile_ok=compile_ok):
                 self.compiler.write_bytes(b"new compiler")
@@ -177,10 +214,11 @@ class MsvcBuildTest(unittest.TestCase):
                     compile_ok: bool = compile_ok,
                     **kwargs: object,
                 ) -> tuple[bool, str]:
+                    self.assertTrue(console_active)
                     self.assertEqual(kwargs["cwd"], self.root)
                     env = kwargs["env"]
                     assert isinstance(env, dict)
-                    self.assertEqual(env["VSLANG"], "1033")
+                    self.assertEqual(env["VSLANG"], "1041")
                     temp_dir = Path(env["TMP"])
                     self.assertEqual(env["TEMP"], str(temp_dir))
                     self.assertEqual(
@@ -206,7 +244,8 @@ class MsvcBuildTest(unittest.TestCase):
                 with (
                     patch.object(build.utils, "get_project_root", return_value=self.root),
                     patch.object(build.utils, "check_build_tools", return_value=True),
-                    patch.object(build, "_ensure_vcpkg", return_value=self.root / "vcpkg"),
+                    patch.object(build, "_ensure_vcpkg", side_effect=ensure_vcpkg),
+                    patch.object(build, "msvc_console_encoding", side_effect=console_scope),
                     patch.object(
                         build,
                         "_resolve_mise_build_tools",
@@ -222,6 +261,7 @@ class MsvcBuildTest(unittest.TestCase):
                         configure_ok and compile_ok,
                     )
                 environment.activate.assert_called_once()
+                self.assertFalse(console_active)
                 self.assertEqual(calls, ["configure", "build"] if configure_ok else ["configure"])
                 self.assertEqual(self.stamp.exists(), configure_ok)
                 self.assertFalse(temp_dirs[-1].exists())

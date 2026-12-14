@@ -6,7 +6,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -131,13 +132,13 @@ def test_failed_batch_stops(installation: Path) -> None:
 
 
 @pytest.mark.parametrize("reported_language", ["", "VSLANG=1041\n", "vSlAnG=1041\n"])
-def test_msvc_child_uses_one_ascii_diagnostic_language(
+def test_msvc_child_preserves_the_selected_diagnostic_language(
     installation: Path, monkeypatch: pytest.MonkeyPatch, reported_language: str
 ) -> None:
-    # Contract: CMake detection and Ninja compilation share an ASCII /showIncludes prefix.
-    # Expected: the child uses English even when vcvars inherits a Japanese language setting.
+    # Contract: selecting a compiler must not require another diagnostic language pack.
+    # Expected: the child retains vcvars' language, with one canonical environment key.
     # Verification: activate the real provider with only the external vcvars output stubbed;
-    # the returned environment has one language entry and the caller's setting is untouched.
+    # the returned environment preserves the language and the caller's setting is untouched.
     monkeypatch.setenv("VSLANG", "1041")
     result = subprocess.CompletedProcess(
         [], 0, f"VisualStudioVersion=18.0\nVCToolsVersion=14.52\n{reported_language}", ""
@@ -148,10 +149,132 @@ def test_msvc_child_uses_one_ascii_diagnostic_language(
     ):
         environment = utils.WindowsMsvcEnvironment().activate(out=io.StringIO())
 
-    assert {key: value for key, value in environment.items() if key.upper() == "VSLANG"} == {
-        "VSLANG": "1033"
-    }
+    expected = {"VSLANG": "1041"} if reported_language else {}
+    assert {key: value for key, value in environment.items() if key.upper() == "VSLANG"} == expected
     assert os.environ["VSLANG"] == "1041"
+
+
+@pytest.fixture
+def console_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, int], set[tuple[str, int]], Mock]:
+    """Model the Win32 boundary while keeping all process-global state untouched."""
+    state = {"input": 932, "output": 437}
+    failures: set[tuple[str, int]] = set()
+
+    def set_page(kind: str, code_page: int) -> bool:
+        if (kind, code_page) in failures:
+            return False
+        state[kind] = code_page
+        return True
+
+    api = Mock()
+    api.GetConsoleCP.side_effect = lambda: state["input"]
+    api.GetConsoleOutputCP.side_effect = lambda: state["output"]
+    api.SetConsoleCP.side_effect = lambda value: set_page("input", value)
+    api.SetConsoleOutputCP.side_effect = lambda value: set_page("output", value)
+    monkeypatch.setattr(utils, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(utils.ctypes, "WinDLL", Mock(return_value=api), raising=False)
+    monkeypatch.setattr(utils.ctypes, "get_last_error", lambda: 5, raising=False)
+    return state, failures, api
+
+
+@pytest.mark.parametrize("original", [(65001, 932), (932, 65001), (932, 437), (65001, 65001)])
+def test_console_scope_uses_utf8_and_restores_each_original_code_page(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock],
+    original: tuple[int, int],
+) -> None:
+    state, _, api = console_api
+    state.update(input=original[0], output=original[1])
+
+    with utils.msvc_console_encoding(out=io.StringIO()):
+        assert state == {"input": 65001, "output": 65001}
+
+    assert state == {"input": original[0], "output": original[1]}
+    if original == (65001, 65001):
+        api.SetConsoleCP.assert_not_called()
+        api.SetConsoleOutputCP.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [RuntimeError("configure failed"), KeyboardInterrupt()])
+def test_console_scope_restores_after_an_exception(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock], error: BaseException
+) -> None:
+    state, _, _ = console_api
+    with pytest.raises(type(error)) as caught, utils.msvc_console_encoding(out=io.StringIO()):
+        assert state == {"input": 65001, "output": 65001}
+        raise error
+
+    assert caught.value is error
+    assert state == {"input": 932, "output": 437}
+
+
+@pytest.mark.parametrize("failed_page", ["input", "output"])
+def test_console_setup_failure_restores_changes_before_entering_the_scope(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock], failed_page: str
+) -> None:
+    state, failures, _ = console_api
+    failures.add((failed_page, 65001))
+    entered = False
+
+    with pytest.raises(OSError), utils.msvc_console_encoding(out=io.StringIO()):
+        entered = True
+
+    assert not entered
+    assert state == {"input": 932, "output": 437}
+
+
+@pytest.mark.parametrize("failed_page", ["input", "output"])
+def test_console_restore_failure_still_restores_the_other_code_page(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock], failed_page: str
+) -> None:
+    state, failures, _ = console_api
+    failures.add((failed_page, state[failed_page]))
+
+    with pytest.raises(OSError, match="restore"), utils.msvc_console_encoding(out=io.StringIO()):
+        assert state == {"input": 65001, "output": 65001}
+
+    expected = {"input": 932, "output": 437}
+    expected[failed_page] = 65001
+    assert state == expected
+
+
+def test_console_scope_without_a_console_does_not_call_setters(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock],
+) -> None:
+    state, _, api = console_api
+    state.update(input=0, output=0)
+    with utils.msvc_console_encoding(out=io.StringIO()):
+        assert state == {"input": 0, "output": 0}
+    api.SetConsoleCP.assert_not_called()
+    api.SetConsoleOutputCP.assert_not_called()
+
+
+@pytest.mark.parametrize("original", [(0, 932), (932, 0)])
+def test_console_scope_rejects_a_partial_code_page_read(
+    console_api: tuple[dict[str, int], set[tuple[str, int]], Mock], original: tuple[int, int]
+) -> None:
+    state, _, api = console_api
+    state.update(input=original[0], output=original[1])
+    entered = False
+    with pytest.raises(OSError), utils.msvc_console_encoding(out=io.StringIO()):
+        entered = True
+    assert not entered
+    assert state == {"input": original[0], "output": original[1]}
+    api.SetConsoleCP.assert_not_called()
+    api.SetConsoleOutputCP.assert_not_called()
+
+
+def test_console_scope_on_other_platforms_does_not_load_windows_apis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(utils, "os", SimpleNamespace(name="posix"))
+    with (
+        patch.object(utils.ctypes, "WinDLL", create=True) as loader,
+        utils.msvc_console_encoding(out=io.StringIO()),
+    ):
+        pass
+    loader.assert_not_called()
 
 
 def test_ci_exports_only_changed_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -15,6 +15,7 @@ from typing import TextIO
 
 from . import utils
 from .environment import BuildEnvironment
+from .windows_environment import msvc_console_encoding
 
 VCPKG_REPO_URL = "https://github.com/microsoft/vcpkg.git"
 _VCPKG_AV_FAILURE_MARKERS = (
@@ -548,7 +549,8 @@ def _msvc_fingerprint(env: dict[str, str]) -> str:
         compiler_path.with_name("c1xx.dll"),
         compiler_path.with_name("c2.dll"),
     ]
-    fingerprints = {"VSLANG": env.get("VSLANG", "")}
+    language = next((value for key, value in env.items() if key.upper() == "VSLANG"), "")
+    fingerprints = {"VSLANG": language}
     for binary in binaries:
         with binary.open("rb") as stream:
             fingerprints[str(binary)] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -647,30 +649,31 @@ def build_backend(
             cmake_ninja_path = _as_cmake_path(ninja_path)
             cmake_cmd.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={cmake_ninja_path}")
             print(f"Using Ninja from: {ninja_path}", file=out)
-        success, _ = utils.run_command(
-            cmake_cmd, "CMake Configure", cwd=project_root, env=env, out=out
-        )
-        if not success:
-            print("\nERROR: CMake configuration failed", file=out)
-            _print_vcpkg_antivirus_diagnosis(project_root, out=out)
-            return False
+        with msvc_console_encoding(out=out):
+            success, _ = utils.run_command(
+                cmake_cmd, "CMake Configure", cwd=project_root, env=env, out=out
+            )
+            if not success:
+                print("\nERROR: CMake configuration failed", file=out)
+                _print_vcpkg_antivirus_diagnosis(project_root, out=out)
+                return False
 
-        # Configure has succeeded in a tree with no incompatible compiler outputs.
-        # Keep this identity even if compilation fails, so retry remains incremental.
-        try:
-            (build_dir / "msvc-fingerprint.json").write_text(fingerprint, encoding="utf-8")
-        except OSError as error:
-            print(f"\nERROR: Cannot record MSVC compiler identity: {error}", file=out)
-            return False
+            # Configure has succeeded in a tree with no incompatible compiler outputs.
+            # Keep this identity even if compilation fails, so retry remains incremental.
+            try:
+                (build_dir / "msvc-fingerprint.json").write_text(fingerprint, encoding="utf-8")
+            except OSError as error:
+                print(f"\nERROR: Cannot record MSVC compiler identity: {error}", file=out)
+                return False
 
-        print("\n[4/4] Building...", file=out)
-        build_cmd = [str(cmake_path), "--build", "--preset", preset]
-        success, _ = utils.run_command(
-            build_cmd, f"CMake Build ({build_type})", cwd=project_root, env=env, out=out
-        )
-        if not success:
-            print("\nERROR: Build failed", file=out)
-            return False
+            print("\n[4/4] Building...", file=out)
+            build_cmd = [str(cmake_path), "--build", "--preset", preset]
+            success, _ = utils.run_command(
+                build_cmd, f"CMake Build ({build_type})", cwd=project_root, env=env, out=out
+            )
+            if not success:
+                print("\nERROR: Build failed", file=out)
+                return False
 
     exe_path = build_dir / build_type / "VelocityDB.exe"
     if not exe_path.exists():
