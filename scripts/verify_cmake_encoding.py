@@ -126,7 +126,17 @@ def run_case(name: str, output: Path, cmake: str, ninja: str) -> dict[str, objec
                 for relative in ("decoded-prefix.bin", "build.ninja", "CMakeFiles/rules.ninja")
             },
         )
+        ninja_command = [ninja, "-C", str(output / "build"), "-t", "recompact"]
+        recompact = subprocess.run(ninja_command, capture_output=True, timeout=15, check=False)
+        record["ninja_recompact"] = {
+            "command": ninja_command,
+            "returncode": recompact.returncode,
+            "stdout_hex": recompact.stdout.hex(),
+            "stderr_hex": recompact.stderr.hex(),
+            "stderr_utf8": recompact.stderr.decode("utf-8", errors="replace"),
+        }
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        record["status"] = "error"
         record["error"] = f"{type(error).__name__}: {error}"
     return record
 
@@ -162,7 +172,8 @@ def main() -> int:
         "python": sys.version,
         "parent_console_before": console_pages(),
         "cases": [],
-        "windows_hypothesis_supported": None,
+        "rules_write_failure_reproduced": None,
+        "ninja_include_failure_reproduced": None,
     }
     records = []
     try:
@@ -223,6 +234,9 @@ def main() -> int:
             )
             if record.get("stderr_utf8"):
                 print(record["stderr_utf8"])
+            if record.get("ninja_recompact"):
+                print(f"Ninja recompact exit: {record['ninja_recompact']['returncode']}")
+                print(record["ninja_recompact"]["stderr_utf8"])
             if record.get("error"):
                 print(record["error"])
         report["cases"] = records
@@ -243,15 +257,20 @@ def main() -> int:
                 )
 
             if os.name == "nt":
-                report["windows_hypothesis_supported"] = (
-                    failed["returncode"] != 0
-                    and failed["files"]["build.ninja"]["exists"]
+                report["rules_write_failure_reproduced"] = (
+                    failed["files"]["build.ninja"]["exists"]
                     and not failed["files"]["CMakeFiles/rules.ninja"]["exists"]
-                    and "rules.ninja" in failed["stderr_utf8"]
                     and failed["files"]["decoded-prefix.bin"].get("hex") == "83818382"
                     and matched["files"]["decoded-prefix.bin"].get("hex") == "e383a1e383a2"
                     and has_prefix(matched, "838183823a20")
                     and has_prefix(ascii_case, "4e6f74653a20")
+                )
+                report["ninja_include_failure_reproduced"] = (
+                    report["rules_write_failure_reproduced"]
+                    and failed["ninja_recompact"]["returncode"] != 0
+                    and "rules.ninja" in failed["ninja_recompact"]["stderr_utf8"]
+                    and matched["ninja_recompact"]["returncode"] == 0
+                    and ascii_case["ninja_recompact"]["returncode"] == 0
                 )
             else:
                 report["linux_fixture_verified"] = all(
@@ -264,7 +283,8 @@ def main() -> int:
         report["error"] = f"{type(error).__name__}: {error}"
     (output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Evidence: {output / 'results.json'}")
-    print(f"Windows hypothesis supported: {report['windows_hypothesis_supported']}")
+    print(f"Rules write failure reproduced: {report['rules_write_failure_reproduced']}")
+    print(f"Ninja include failure reproduced: {report['ninja_include_failure_reproduced']}")
     return 0 if report["execution_complete"] else 2
 
 
