@@ -3,11 +3,15 @@
 ## 前提条件
 
 1. Visual Studio 2026 (18.x) の最新Stable版がインストールされていること
-2. 「C++ によるデスクトップ開発」ワークロードがインストールされていること
+2. 「C++ によるデスクトップ開発」ワークロードとEnglish言語パックがインストールされていること
 3. miseがPATHにあり、[初回セットアップ](../README.md#初回セットアップ)を完了していること
    - Node/Bun/LLVM/CMake/Ninjaは`mise.toml`と`mise.lock`で管理。グローバル`vp`とDockerは不要。
 4. `pyproject.toml`で指定したuvが利用できること (Pythonはuvが導入)
    - インストール: `winget install astral-sh.uv`
+
+ビルド用の子プロセスでは`VSLANG=1033`を指定し、MSVCの診断を英語にそろえる。
+英語リソースがない場合は[Visual Studio InstallerのLanguage packs](https://learn.microsoft.com/en-us/visualstudio/install/modify-visual-studio#modify-language-packs)でEnglishを追加する。
+Japaneseは残してよい。IDEの表示言語は[International Settings](https://learn.microsoft.com/en-us/visualstudio/ide/reference/lcid-devenv-exe)の別設定で、英語へ切り替える必要はない。
 
 ## 開発ツールのバージョン管理
 
