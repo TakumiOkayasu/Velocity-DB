@@ -28,7 +28,7 @@ ODBC ドライバは公式サイトから入手する。
 
 ## ビルド
 
-必要ツール: Visual Studio 2026 Stable (18.x, C++とEnglish言語パック。Build Tools可) / mise / uv (`pyproject.toml`の指定版)。
+必要ツール: Visual Studio 2026 Stable (18.x, C++。Build Tools可) / mise / uv (`pyproject.toml`の指定版)。
 Node・Bun・LLVMは`mise.toml`と`mise.lock`、Vite+は`frontend/package.json`と`frontend/bun.lock`で管理する。
 グローバルVite+ CLIやDockerの導入は不要。
 

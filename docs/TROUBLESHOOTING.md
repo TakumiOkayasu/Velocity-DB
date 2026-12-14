@@ -254,15 +254,23 @@ CMake 4.4.3 / Ninja 1.13.2にCP932の文字列を渡し、入力CP=65001 / 出�
 実機のMSVCは19.52.37032.0、[#863の成功CI](https://github.com/TakumiOkayasu/Velocity-DB/actions/runs/49211722414/job/151393335569)は
 19.52.37029.0だった。両方のディレクトリ名が14.52.37025でも、同一のコンパイラではない。
 
-`pdg.py build backend` / `build all`は子プロセス環境で`VSLANG=1033`を指定し、
-configureとbuildの両方で英語の定型文を使う。親シェルの言語設定やコンソールのCPは変更しない。
-出力言語も既存のMSVC fingerprintに記録する。言語変更時と、言語を記録していない旧buildは
-一度再生成し、日本語で検出した定型文がキャッシュから再利用されることを防ぐ。
+#866では`VSLANG=1033`で英語出力を要求したが、英語パックを追加していない実機では
+同じCP932の定型文とrules不在が続いた。英語化はこの問題の必須条件ではないため、
+言語の強制とEnglish言語パックの要件を撤去した。
 
-直接CMakeやNinjaを実行する場合も、configureとbuildの両方へ同じ`VSLANG=1033`を渡す。
-言語変更後の最初のconfigureでは、失敗時の証拠を保存してから`--fresh`で再検出する。
-指定後も定型文が日本語のままなら、MSVCの英語リソースを確認し、必要に応じてVisual Studio Installerの
-Language packsでEnglishを追加する。環境変数の指定だけでは言語リソースは導入されない。
+`pdg.py build backend` / `build all`はCMakeのconfigureとbuildを実行する間だけ、
+現在のコンソールの入力・出力CPをUTF-8 (65001)へそろえる。利用者の`VSLANG`は保持する。
+処理終了時と例外時に元の2値へ戻す。コンソールはプロセス間で共有されるため、
+実行中の変更は同じコンソールの他のプロセスにも及ぶ。強制終了時の復元は保証しない。
+出力言語は既存のMSVC fingerprintに記録し、言語が変わったbuildと旧形式のbuildを一度再生成する。
+
+入力CPだけを出力CPへ合わせると、Ninjaが渡すCP932の日本語診断をUTF-8で取得できない。
+configureとbuildの両方を同じUTF-8環境で実行し、ファイル生成とログ取得の条件をそろえる。
+直接CMakeやNinjaを実行する場合は、この`pdg`の補正が適用されないため、同じ入出力CPが必要になる。
+
+実機で使用された[vcpkg-toolの実装](https://github.com/microsoft/vcpkg-tool/blob/43a535d19973ad34883828ded8ccac274e6905ed/src/vcpkg.cpp)も、
+起動中は両CPをUTF-8に変更し、終了時に元へ戻す。依存ライブラリのビルド成功だけでは、
+その後の親CMakeが同じ文字コードの条件で実行されたとは判断できない。
 
 CMake 4.4.3のNinja generatorはrulesとbuildのファイルを閉じてから`recompact`を実行する。
 ABI検出用の`TryCompile-*`は一意に生成され、古いScratchはCMake自身が起動時に削除する。
@@ -319,7 +327,7 @@ LinuxのCMake 4.4.3 / 公式Ninja 1.13.2 / GCC 14.2.0では、最小projectのco
 古いScratchの自動削除、リンク設定を直した後の再configureが成功した。
 検出を上書きした場合のABI情報欠落とリンク不能の見逃しは再現したが、元のrules不在は再現していない。
 このLinuxでの結果はWindows/MSVCでの解消を保証しない。
-Windowsの回帰テストでは、実MSVCの定型文が英語になり、ヘッダー変更後にNinjaが再ビルドすることも確認する。
+Windowsの回帰テストでは、文字コードの補正後に実MSVCでconfigureでき、ヘッダー変更後にNinjaが再ビルドすることも確認する。
 Issue #862の利用者の実機での修正後の確認は未実施である。
 
 参考: [try_compile](https://cmake.org/cmake/help/v4.4/command/try_compile.html)、
