@@ -116,8 +116,12 @@ class WindowsMsvcEnvironment:
         for line in result.stdout.splitlines():
             if "=" in line and not line.startswith("="):
                 key, _, value = line.partition("=")
-                env[key] = value
+                if key.upper() != "VSLANG":
+                    env[key] = value
         env.pop("VELOCITYDB_VCVARS", None)
+        # Use the same ASCII /showIncludes prefix for CMake detection and Ninja builds.
+        # Keep the compiler's diagnostic language confined to the child environment.
+        env["VSLANG"] = "1033"
         normalized = {key.upper(): value for key, value in env.items()}
         if normalized.get("VISUALSTUDIOVERSION", "").split(".")[0] != "18":
             raise RuntimeError("vcvars64.bat did not activate Visual Studio 2026")

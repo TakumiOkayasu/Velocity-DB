@@ -538,7 +538,7 @@ def _clear_stale_cmake_cache(
 
 
 def _msvc_fingerprint(env: dict[str, str]) -> str:
-    """Identify the actual compiler binaries, including in-place toolset updates."""
+    """Identify compiler binaries and the language of CMake's cached include prefix."""
     compiler = shutil.which("cl", path=_get_env_path(env))
     if compiler is None:
         raise RuntimeError("MSVC compiler cl.exe was not found in the build environment")
@@ -548,7 +548,7 @@ def _msvc_fingerprint(env: dict[str, str]) -> str:
         compiler_path.with_name("c1xx.dll"),
         compiler_path.with_name("c2.dll"),
     ]
-    fingerprints = {}
+    fingerprints = {"VSLANG": env.get("VSLANG", "")}
     for binary in binaries:
         with binary.open("rb") as stream:
             fingerprints[str(binary)] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -564,7 +564,8 @@ def _prepare_msvc_build(
         return
     if build_dir.exists():
         print(
-            "\n[MSVC] Compiler changed or unrecorded; rebuilding generated build directory.",
+            "\n[MSVC] Compiler or diagnostic language changed or unrecorded; "
+            "rebuilding generated build directory.",
             file=out,
         )
         _remove_path_within(build_dir, project_root)

@@ -130,6 +130,30 @@ def test_failed_batch_stops(installation: Path) -> None:
         utils.WindowsMsvcEnvironment().activate(out=io.StringIO())
 
 
+@pytest.mark.parametrize("reported_language", ["", "VSLANG=1041\n", "vSlAnG=1041\n"])
+def test_msvc_child_uses_one_ascii_diagnostic_language(
+    installation: Path, monkeypatch: pytest.MonkeyPatch, reported_language: str
+) -> None:
+    # Contract: CMake detection and Ninja compilation share an ASCII /showIncludes prefix.
+    # Expected: the child uses English even when vcvars inherits a Japanese language setting.
+    # Verification: activate the real provider with only the external vcvars output stubbed;
+    # the returned environment has one language entry and the caller's setting is untouched.
+    monkeypatch.setenv("VSLANG", "1041")
+    result = subprocess.CompletedProcess(
+        [], 0, f"VisualStudioVersion=18.0\nVCToolsVersion=14.52\n{reported_language}", ""
+    )
+    with (
+        patch.object(utils, "find_vcvars", return_value=installation / "vcvars64.bat"),
+        patch.object(utils.subprocess, "run", return_value=result),
+    ):
+        environment = utils.WindowsMsvcEnvironment().activate(out=io.StringIO())
+
+    assert {key: value for key, value in environment.items() if key.upper() == "VSLANG"} == {
+        "VSLANG": "1033"
+    }
+    assert os.environ["VSLANG"] == "1041"
+
+
 def test_ci_exports_only_changed_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / "github-env"
     monkeypatch.setenv("GITHUB_ENV", str(target))

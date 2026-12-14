@@ -1,6 +1,7 @@
 """MSVC upgrades must invalidate PCH and object files before compilation."""
 
 import io
+import json
 import os
 import sys
 import tempfile
@@ -25,7 +26,7 @@ class MsvcBuildTest(unittest.TestCase):
         self.compiler.parent.mkdir()
         for name in ("cl.exe", "c1xx.dll", "c2.dll"):
             self.compiler.with_name(name).write_bytes(b"old compiler")
-        self.env = {"PATH": str(self.compiler.parent)}
+        self.env = {"PATH": str(self.compiler.parent), "VSLANG": "1033"}
         self.which = patch.object(build.shutil, "which", return_value=str(self.compiler))
         self.which.start()
         self.addCleanup(self.which.stop)
@@ -76,8 +77,29 @@ class MsvcBuildTest(unittest.TestCase):
             self.prepare()
         self.assertFalse(self.pch.exists())
 
+    def test_language_change_discards_cached_prefix_and_objects(self) -> None:
+        # Contract: a prefix detected in the previous language cannot be reused by Ninja.
+        # Expected: the language change regenerates the build tree with unchanged compilers.
+        # Verification: real cached compiler metadata and objects disappear; source remains.
+        old_language = self.env | {"VSLANG": "1041"}
+        self.stamp.write_text(build._msvc_fingerprint(old_language), encoding="utf-8")
+        compiler_info = self.build_dir / "CMakeFiles/4.4.3/CMakeCXXCompiler.cmake"
+        compiler_info.parent.mkdir(parents=True)
+        compiler_info.write_text(
+            'set(CMAKE_CXX_CL_SHOWINCLUDES_PREFIX "メモ: インクルード ファイル:  ")\n',
+            encoding="utf-8",
+        )
+
+        self.prepare()
+
+        self.assertFalse(self.build_dir.exists())
+        self.assertTrue(self.source.is_file())
+
     def test_legacy_and_corrupt_identity_rebuild(self) -> None:
-        for identity in (None, "incomplete JSON"):
+        # The previous stamp schema recorded only compiler binaries, not their language.
+        legacy = json.loads(self.fingerprint)
+        legacy.pop("VSLANG", None)
+        for identity in (None, "incomplete JSON", json.dumps(legacy, sort_keys=True)):
             with self.subTest(identity=identity):
                 if identity is None:
                     self.stamp.unlink()
@@ -158,6 +180,7 @@ class MsvcBuildTest(unittest.TestCase):
                     self.assertEqual(kwargs["cwd"], self.root)
                     env = kwargs["env"]
                     assert isinstance(env, dict)
+                    self.assertEqual(env["VSLANG"], "1033")
                     temp_dir = Path(env["TMP"])
                     self.assertEqual(env["TEMP"], str(temp_dir))
                     self.assertEqual(
