@@ -215,6 +215,11 @@ jobs:
       - name: Setup MSVC Developer Environment
         uses: ./.github/actions/setup-msvc
 
+      - name: Verify CMake compiler detection
+        env:
+          VELOCITYDB_TEST_CMAKE: '1'
+        run: mise exec cmake ninja -- uv run --locked python -m pytest scripts/tests/test_cmake_detection.py -q
+
       - name: Cache vcpkg binaries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
         with:

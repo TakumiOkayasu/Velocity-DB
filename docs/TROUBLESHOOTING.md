@@ -209,7 +209,7 @@ mise管理のNode/Bun/clang-formatのパス・版確認とlintを実行できる
 ninja: error: failed recompaction: Permission denied
 ```
 
-- 自動回復機能あり（最大3回リトライ）
+- 現行CLIは自動リトライしない。失敗した操作と出力を確認してから再実行する
 - VSCode/Visual Studio を閉じる
 - VelocityDB.exe を終了
 
@@ -228,20 +228,81 @@ Norton が `CMakeCCompilerId.exe` を `Win64:MalwareX-gen [Trj]` として誤検
 3. `vcpkg/` ディレクトリも追加 (project-local vcpkg.exe / port build 用)
 4. CMake configure を再実行
 
-### vcpkg detect_compiler 永続失敗 (CMake 4.x × VS 同梱 vcpkg-tool 非互換)
+### CMake configureでrules.ninjaが見つからない (#862)
 
 ```text
 ninja: error: build.ninja:35: loading 'CMakeFiles\rules.ninja': The system cannot find the file specified.
 ```
 
-`uv run scripts/pdg.py build backend` を `--clean` 無しで連続実行すると vcpkg `detect_compiler` 段階で永続失敗する症状。CMake 4.2 と Visual Studio 同梱の古い vcpkg-tool portfile の世代非互換が原因 (`build.ninja` に `include CMakeFiles\rules.ninja` を埋めるが空プロジェクトのため `rules.ninja` は生成されない → `ninja -t recompact` 失敗)。
+[Issue #862](https://github.com/TakumiOkayasu/Velocity-DB/issues/862)では、build全体を再生成した後も、
+最上位projectのC++ ABI検出中にこのエラーが出た。CMake 4.4.3 / Ninja 1.13.2 / MSVC 14.52.37025という
+同じ表記のバージョンでは、[同日のmainのWindows CI](https://github.com/TakumiOkayasu/Velocity-DB/actions/runs/49190572413/job/151325196345)が成功している。
+実機とCIではVisual Studioのバージョンが異なり、コンソール設定やファイル操作の状態も未確認である。
+このエラーだけではvcpkgのバージョン、キャッシュ、ウイルス対策ソフトのどれが原因かは決められない。
 
-**自動解消**: 本リポジトリの `scripts/_lib/build.py` は project-local の最新 vcpkg を `<repo>/vcpkg/` に自動 clone し `VCPKG_ROOT` を上書きするため、`uv run scripts/pdg.py build backend` を実行するだけで自動移行される。旧 `build/vcpkg_installed/` は initial run で自動削除される (transition guard)。
+CMake 4.4.3のNinja generatorはrulesとbuildのファイルを閉じてから`recompact`を実行する。
+ABI検出用の`TryCompile-*`は一意に生成され、古いScratchはCMake自身が起動時に削除する。
+`CMAKE_CXX_COMPILER_WORKS=TRUE`はABI検出を止めず、リンク不能をconfigure成功として扱う場合がある。
+`CMAKE_C_COMPILER_FORCED=TRUE`もCompilerIdの生成は止めず、後段のABI検出などを省略する。
+これらの上書きと手書きのcompile featuresは撤廃し、検出結果をCMakeに任せる。
 
-**手動回復が必要なケース** (上記でも失敗する場合):
+通常の`pdg.py build backend`でもCMakeの標準出力・標準エラーを表示する。
+再発時はコンパイラ識別から最初のエラーまでの出力と`build/CMakeFiles/CMakeConfigureLog.yaml`を保存する。
+次のconfigureはScratchを削除するため、残っている失敗時の`TryCompile-*`も再実行前に保存する。
+`build/`や`vcpkg/`の削除を繰り返すと証拠と依存ビルドの成果物が失われる。
 
-1. `Remove-Item -Recurse -Force .\build, .\vcpkg` で完全リセット
-2. `uv run scripts/pdg.py build backend --clean` で再 build (vcpkg 再 clone + 全 port 再 build、+5-15 分)
+旧設定でconfigureに成功したbuildには、ABI情報が欠けた`CMakeCCompiler.cmake`が残る場合がある。
+設定の上書きを除いて同じbuildを再configureするだけでは、その検出済み情報を引き継ぐ。
+再検出を確認するときは証拠を保存してから、新規buildまたはCMakeの`--fresh`を使う。
+Linuxでは旧設定からの通常再configureでC ABI情報が空のまま残り、`--fresh`で再検出されることを確認した。
+
+#### 依存ライブラリを除いた最小プロジェクト
+
+VS 2026 Developer PowerShellで、リポジトリのルートから実行する。
+毎回別の一時ディレクトリを使い、`--debug-trycompile`でABI検出の生成物を残す。
+
+```powershell
+$probe = Join-Path $env:TEMP ("velocitydb-cmake-862-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $probe | Out-Null
+@'
+cmake_minimum_required(VERSION 3.20)
+project(CompilerProbe LANGUAGES CXX)
+'@ | Set-Content -LiteralPath (Join-Path $probe "CMakeLists.txt") -Encoding ascii
+
+uv run --locked python -c "import ctypes; k=ctypes.windll.kernel32; print('InputCP=', k.GetConsoleCP(), 'OutputCP=', k.GetConsoleOutputCP())"
+mise exec cmake ninja -- ninja -t wincodepage
+mise exec cmake ninja -- cmake -S $probe -B "$probe/build" -G Ninja `
+    -DCMAKE_CXX_COMPILER=cl.exe -DCMAKE_CXX_STANDARD=23 `
+    -DCMAKE_TOOLCHAIN_FILE:FILEPATH= --debug-trycompile 2>&1 |
+    Tee-Object -FilePath "$probe/configure.log"
+Write-Host "CMake exit code: $LASTEXITCODE; evidence: $probe"
+```
+
+この最小プロジェクトも失敗する場合は、アプリケーションやvcpkgに依存しない条件で切り分けられる。
+成功する場合は、同じ環境で本番のproject初期化を使う回帰テストと比較する。
+
+```powershell
+$env:VELOCITYDB_TEST_CMAKE = "1"
+mise exec cmake ninja -- uv run --locked python -m pytest scripts/tests/test_cmake_detection.py -q
+```
+
+日本語の`/showIncludes`出力とコンソールの入出力コードページの不一致は、追加確認の候補である。
+CMakeの入力コードページによる出力解釈とrules書き込み時の変換が食い違う経路があるが、
+Issue #862の実機でその条件が成立するかは未確認である。言語やコードページを恒久変更する前に、
+上記の値、`CMAKE_CXX_CL_SHOWINCLUDES_PREFIX`を含む生成済み`CMakeCXXCompiler.cmake`、
+失敗したTryCompile内の`build.ninja`と`rules.ninja`の有無を確認する。
+
+LinuxのCMake 4.4.3 / 公式Ninja 1.13.2 / GCC 14.2.0では、最小projectのconfigureとbuild、
+古いScratchの自動削除、リンク設定を直した後の再configureが成功した。
+検出を上書きした場合のABI情報欠落とリンク不能の見逃しは再現したが、元のrules不在は再現していない。
+このLinuxでの結果は、Windows/MSVCでの解消を保証しない。Issue #862の実機での解消確認は未実施である。
+
+参考: [try_compile](https://cmake.org/cmake/help/v4.4/command/try_compile.html)、
+[Ninja生成順序](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmGlobalNinjaGenerator.cxx)、
+[C++コンパイラ検出](https://github.com/Kitware/CMake/blob/v4.4.3/Modules/CMakeTestCXXCompiler.cmake)、
+[Cコンパイラ検出](https://github.com/Kitware/CMake/blob/v4.4.3/Modules/CMakeTestCCompiler.cmake)、
+[プロセス出力のデコード](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmProcessOutput.cxx)、
+[rulesへのprefix出力](https://github.com/Kitware/CMake/blob/v4.4.3/Source/cmLocalNinjaGenerator.cxx)。
 
 ### MSVC更新後のC1853 (古いPCHの再利用)
 
