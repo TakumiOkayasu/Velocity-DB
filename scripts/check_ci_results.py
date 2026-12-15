@@ -9,7 +9,7 @@ REQUIRED_SUCCESS_JOBS = ("lint-cpp", "lint-frontend", "build-frontend")
 BACKEND_JOB = "build-backend"
 
 
-def validate_ci_results(results: Mapping[str, str]) -> list[str]:
+def validate_ci_results(results: Mapping[str, str], *, backend_required: bool = False) -> list[str]:
     """Return descriptions of results that must fail the aggregate CI gate."""
     failures = [
         f"{job}={results.get(job, 'missing')} (expected success)"
@@ -18,7 +18,9 @@ def validate_ci_results(results: Mapping[str, str]) -> list[str]:
     ]
 
     backend_result = results.get(BACKEND_JOB, "missing")
-    if backend_result not in {"success", "skipped"}:
+    if backend_required and backend_result != "success":
+        failures.append(f"{BACKEND_JOB}={backend_result} (expected success)")
+    elif backend_result not in {"success", "skipped"}:
         failures.append(f"{BACKEND_JOB}={backend_result} (expected success or skipped)")
     return failures
 
@@ -26,12 +28,14 @@ def validate_ci_results(results: Mapping[str, str]) -> list[str]:
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--frontend-result", help="Validate only the frontend matrix result")
+    parser.add_argument("--backend-required", choices=("true", "false"))
     for job in (*REQUIRED_SUCCESS_JOBS, BACKEND_JOB):
         parser.add_argument(f"--{job}")
     args = parser.parse_args(argv)
     supplied = [
         getattr(args, job.replace("-", "_")) for job in (*REQUIRED_SUCCESS_JOBS, BACKEND_JOB)
     ]
+    supplied.append(args.backend_required)
     if args.frontend_result is not None:
         if any(value is not None for value in supplied):
             parser.error("--frontend-result cannot be combined with full CI results")
@@ -48,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     results = {
         job: getattr(args, job.replace("-", "_")) for job in (*REQUIRED_SUCCESS_JOBS, BACKEND_JOB)
     }
-    failures = validate_ci_results(results)
+    failures = validate_ci_results(results, backend_required=args.backend_required == "true")
     if failures:
         print("CI gate failed:")
         for failure in failures:

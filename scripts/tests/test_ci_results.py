@@ -38,22 +38,20 @@ def test_frontend_and_lint_jobs_still_require_success() -> None:
     ]
 
 
-def test_cli_returns_failure_for_non_terminal_backend_result() -> None:
-    assert (
-        main(
-            [
-                "--lint-cpp",
-                "success",
-                "--lint-frontend",
-                "success",
-                "--build-frontend",
-                "success",
-                "--build-backend",
-                "in_progress",
-            ]
-        )
-        == 1
-    )
+@pytest.mark.parametrize(
+    ("required", "result", "exit_code"),
+    [
+        ("true", "success", 0),
+        ("true", "skipped", 1),
+        ("false", "skipped", 0),
+        ("false", "in_progress", 1),
+    ],
+)
+def test_ci_gate_allows_skips_only_for_optional_backend(
+    required: str, result: str, exit_code: int
+) -> None:
+    args = [arg for job, value in results(backend=result).items() for arg in (f"--{job}", value)]
+    assert main([*args, "--backend-required", required]) == exit_code
 
 
 @pytest.mark.parametrize(

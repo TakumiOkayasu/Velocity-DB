@@ -58,6 +58,13 @@ uv run scripts/pdg.py lint
 ruff check scripts/ && ruff format --check scripts/
 ```
 
+## GitHubラベル
+
+付与前にリポジトリのラベル一覧を確認し、既存の名前をそのまま使う。確認できない場合や
+該当するラベルがない場合は付与せず、ユーザーに確認する。ラベルの新規作成・改名は禁止。
+Windowsバックエンドのテストには `test: backend` を使う。付け外しだけではCIは起動しない。
+PRの作成時、再オープン時、次のpush時に判定する。
+
 ## アーキテクチャ
 
 ### IPC通信フロー
