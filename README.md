@@ -4,17 +4,17 @@ Windows向けRDBMS管理ツール。SQL Server / PostgreSQL / MySQL に ODBC 経
 
 ## 特徴
 
-- **3ペインUI** — オブジェクトツリー / SQLエディタ / 結果グリッド
-- **マルチDB対応** — SQL Server / PostgreSQL / MySQL（ODBC）
-- **インライン編集** — セル編集から UPDATE/INSERT/DELETE を自動生成
-- **Monaco Editor** — VS Code 同等の編集体験と補完
-- **ER図** — テーブル関連を可視化、A5:ER ファイルのインポートに対応
+- オブジェクトツリー、SQLエディタ、結果グリッドを3ペインで表示
+- ODBC経由でSQL Server、PostgreSQL、MySQLに接続
+- セルの編集内容からUPDATE文やINSERT文を自動生成
+- Monaco EditorでVS Codeと同等の編集機能と入力補完を利用
+- ER図でテーブルの関連を確認。A5:ERファイルのインポートにも対応
 
 ## 動作環境
 
 - Windows 11 **HOME** (x64)
-- WebView2 Runtime（Windows 10 1803 以降は標準搭載）
-- 接続先 DB の ODBC ドライバ（SQL Server 18 / psqlODBC / MySQL Connector/ODBC 8.4）
+- WebView2 Runtime (Windows 10 1803 以降は標準搭載)
+- 接続先 DB の ODBC ドライバ (SQL Server 18 / psqlODBC / MySQL Connector/ODBC 8.4)
 
 ## インストール
 
@@ -28,104 +28,103 @@ ODBC ドライバは公式サイトから入手する。
 
 ## ビルド
 
-必要ツール: Visual Studio 2026 Stable (18.x, C++。Build Tools可) / mise / uv (`pyproject.toml`の指定版)。
-Node・Bun・LLVMは`mise.toml`と`mise.lock`、Vite+は`frontend/package.json`と`frontend/bun.lock`で管理する。
-グローバルVite+ CLIやDockerの導入は不要。
+**PowerShell 7以降**で実行する。Windows PowerShell 5.1では、以下の手順で使う`&&`を利用できない。
+
+| 必要なツール | 条件 |
+| --- | --- |
+| Visual Studio 2026 Stable (18.x) | C++ビルドツールとWindows SDKを導入する。Build Toolsでも可 |
+| [mise](https://mise.jdx.dev/installing-mise.html) | [mise.toml](./mise.toml)の`min_version`以上。形式4の`mise.lock`を読むには2026.11.1以降が必要 |
+| uv | [pyproject.toml](./pyproject.toml)の指定版 |
+
+`mise`と`uv`をPATHに追加する。Dockerやグローバル版のVite+ CLIは不要。
 
 ### 初回セットアップ
 
-未取得の場合は先にcloneする。既存の作業コピーではcloneせず、そのルートで次の手順へ進む。
+**1. リポジトリのルートに移動する。** まだ取得していない場合は次を実行する。
 
 ```powershell
-git clone https://github.com/TakumiOkayasu/Velocity-DB.git
-cd Velocity-DB
+git clone https://github.com/TakumiOkayasu/Velocity-DB.git && cd Velocity-DB
 ```
 
-Python環境の準備、Node/Bun/LLVM/CMake/Ninjaの導入、ビルドの順に実行する。
-各段階が失敗したらそこで止まり、後続のコマンドは実行しない。
+**2. 依存関係をインストールしてビルドする。** 途中で失敗すると、以降のコマンドは実行されない。
 
 ```powershell
-uv sync --locked
-if ($LASTEXITCODE -ne 0) { throw 'Python環境の準備に失敗。トラブルシューティングを確認してください。' }
-mise trust
-if ($LASTEXITCODE -ne 0) { throw 'miseの設定を信頼できませんでした。' }
-mise install --locked node bun cmake ninja github:llvm/llvm-project
-if ($LASTEXITCODE -ne 0) { throw 'Node/Bun/LLVM/CMake/Ninjaの導入に失敗しました。' }
+uv sync --locked &&
+mise trust &&
+mise install --locked node bun cmake ninja github:llvm/llvm-project &&
 uv run --locked scripts/pdg.py build all
 ```
 
-`uv sync --locked`は`.python-version`と`uv.lock`に従ってPython環境を準備する。
-既存の`.venv`で`no Python executable was found`が出た場合は、
-[Python環境の復旧](./docs/TROUBLESHOOTING.md#python環境の復旧)を先に行う。
-`mise trust`の`No untrusted config files found`や、個人用ツールのlock警告は、
-[警告と終了コードの見分け方](./docs/TROUBLESHOOTING.md#miseのllvmセットアップ)を参照する。
-警告文だけで成功・失敗を判断せず、各コマンド直後の`$LASTEXITCODE`を確認する。
+**3. `build/Release/VelocityDB.exe`が生成されたことを確認する。**
 
-`mise`と`uv`自体はPATHに追加する。miseやPython仮想環境のactivationは不要。
-初回準備後は通常の`uv run --locked scripts/pdg.py ...`を使用する。
-ツール更新時だけmiseの導入を再実行する。指定元は[開発ツールのバージョン管理](./docs/VISUAL_STUDIO_SETUP.md#開発ツールのバージョン管理)を参照。
+次回からは[開発コマンド](#開発コマンド)を使う。miseやPython仮想環境の有効化は不要。
+ツールの指定版が変わったときだけ、対象のツールを`mise install --locked`で再度インストールする。
 
-成果物は `build/Release/VelocityDB.exe`。
-frontendとbackendは既定で直列にbuildする。実機で速くなることを確認済みの場合のみ
-`uv run scripts/pdg.py build all --parallel`で同時実行できる。
+フロントエンドとバックエンドは既定で順番にビルドする。実機で短縮を確認できた場合は
+`uv run --locked scripts/pdg.py build all --parallel`で並列実行できる。
+
+### セットアップ中に警告やエラーが出たら
+
+`$LASTEXITCODE`は最後に実行した外部コマンドの終了コードを示す。
+`&&`でビルドまで進んだ場合、直前の`mise install`は成功している。
+
+| 表示 | 対応 |
+| --- | --- |
+| `unsupported lockfile version` / `mise version ... is required` | `mise --version`でバージョンを確認し、miseを更新する。`--locked`を付けたまま再実行する |
+| `No untrusted config files found` | 新たに信頼する設定がないため、そのまま進める |
+| 個人用ツールのlock警告 | `mise install`の終了コードが`0`なら導入成功。`0`以外なら[エラーの詳細を確認する](./docs/TROUBLESHOOTING.md#miseのllvmセットアップ) |
+| 既存の`.venv`で`no Python executable was found` | [Python環境を復旧する](./docs/TROUBLESHOOTING.md#python環境の復旧) |
 
 ## 開発コマンド
 
-統合 CLI `pdg.py` で集約している。
-
-```bash
-uv run scripts/pdg.py dev           # 開発サーバー (localhost:5173)
-uv run scripts/pdg.py test frontend # Vitest (Vite+)
-uv run scripts/pdg.py test backend  # Google Test
-uv run scripts/pdg.py lint          # Vite+ (Oxlint/Oxfmt) + clang-format
-uv run scripts/pdg.py check Release # lint + test + build 一括
-```
-
-C++ lint用のLLVMは、初回およびバージョン更新後にリポジトリルートで準備する。
-[mise](https://mise.jdx.dev/installing-mise.html)をインストールし、`mise`自体をPATHに追加してから実行する。
+リポジトリのルートで、目的に合うコマンドを実行する。
 
 ```powershell
-mise trust
-mise install --locked github:llvm/llvm-project
+uv run --locked scripts/pdg.py dev           # 開発サーバー (localhost:5173)
+uv run --locked scripts/pdg.py test frontend # Vitest (Vite+)
+uv run --locked scripts/pdg.py test backend  # Google Test
+uv run --locked scripts/pdg.py lint          # Vite+ (Oxlint/Oxfmt) + clang-format
+uv run --locked scripts/pdg.py check Release # lint + test + build 一括
 ```
 
-ツール名を指定することで、`mise.toml`で固定したLLVMだけをインストールする。
-引数なしの`mise install --locked`は個人のグローバル設定のツールも対象にするため、
-それらがlockされていないと失敗する。対象を限定しても個人用ツールの警告が残る場合は、
-コマンド直後の`$LASTEXITCODE`を確認する。`--locked`を外す必要はない。
-`mise trust`の`No untrusted config files found`は未信頼の設定がないという警告で、
-インストール失敗ではない。詳細は[トラブルシューティング](./docs/TROUBLESHOOTING.md#miseのllvmセットアップ)を参照。
+### LLVMだけをインストール・更新する
 
-以降の操作は上記の`uv run scripts/pdg.py ...`のまま。PowerShellのmise activationやLLVMのPATH追加は不要。
-ビルドスクリプトが`mise.toml`の完全固定バージョンを読み、mise管理の`clang-format`を絶対パスで実行する。
-未導入・バージョン不一致では整形前に失敗する。lint中の自動インストールやwinget版へのフォールバックは行わない。
+初回セットアップでLLVMを導入済みなら、指定版が変わるまで再実行は不要。
+リポジトリのルートで次を実行する。
 
-Windows x64とLinux x64は同じLLVM公式リリースを使用し、OS別のURL・チェックサムを`mise.lock`で固定する。
-公式アーカイブにはLLVM一式が含まれるため、初回は大きなダウンロードと展開領域が必要。
-他OS・CPUアーキテクチャはこの設定の検証対象外。
+```powershell
+mise trust && mise install --locked github:llvm/llvm-project
+```
 
-更新時は`mise.toml`のLLVMバージョンを変更し、`mise lock --platform linux-x64,windows-x64`で両OSのlockを更新する。
-設定とlockは同じPRに含め、Windows/Linuxの実行・整形結果比較CIを通す。週次Tool Version Upgradeもこの正本を使用する。
-FrontendのVite+とnpm依存関係は`frontend/package.json`と`frontend/bun.lock`、Node/Bunは`mise.toml`と`mise.lock`を正本とする。
+ツール名を指定すると、`mise.toml`で固定したLLVMだけをインストールできる。
+省略すると個人設定のツールも対象になり、未固定のツールがあると失敗する場合がある。
+
+`pdg.py`はmiseが管理する`clang-format`を絶対パスで実行する。LLVMをPATHに追加する必要はない。
+未導入の場合や指定版と異なる場合は、整形前に停止する。lint中の自動インストールやwinget版への切り替えは行わない。
+
+### LLVMの固定バージョンを変更する
+
+Windows x64とLinux x64では同じLLVM公式リリースを使い、配布元のURLとチェックサムをOSごとに固定する。
+他のOSやCPUは検証対象外。公式アーカイブにはLLVM一式が含まれるため、初回はダウンロードと展開に大きな空き容量が必要。
+
+1. `mise.toml`のLLVMバージョンを変更する。
+2. `mise lock --platform linux-x64,windows-x64`で両OSの`mise.lock`を更新する。
+3. 両ファイルを同じPRに含め、CIで両OSのテストが通り、整形結果が一致することを確認する。
+
+週次のTool Version Upgradeも同じ設定を使う。[開発ツールのバージョン管理](./docs/VISUAL_STUDIO_SETUP.md#開発ツールのバージョン管理)も参照。
 
 ## ローカルとCIの検証
 
-通常のPR CIもローカルも`pdg.py`と`CMakePresets.json`を使用する。
-Pythonは`.python-version`、uvは`pyproject.toml`、Ruff/pytestは`uv.lock`、Node/Bun/LLVM/CMake/Ninjaは`mise.toml`と`mise.lock`を正本とする。
-`uv run --locked`が同じ開発依存関係を導入し、設定とlockが不一致なら停止する。
-Node/Bun/CMake/Ninjaは`mise.toml`の完全固定版を`pdg.py`がmiseから解決し、ビルドツールは解決した実体を直接使用する。
-package scripts内の`vp`は`frontend/node_modules`のVite+を使う。
-Frontendは毎回frozen installで`bun.lock`に同期する。依存更新時だけ明示的にlockを更新する。
-
-[初回セットアップ](#初回セットアップ)を完了してから実行する:
+[初回セットアップ](#初回セットアップ)の後、次のコマンドでまとめて検証する。
 
 ```powershell
 uv run --locked scripts/pdg.py check Release
 ```
 
-`check`はPython lint、build scriptテスト (両OSのLLVM lock検証を含む)、製品lint、
-frontendテスト、ビルド、backendテストとCSV並列反復を実行する。
-CIの各段階だけ再現する場合:
+`check`はPythonのlint、ビルドスクリプトのテスト (両OSのLLVMのlock検証を含む)、製品コードのlint、
+フロントエンドのテスト、ビルド、バックエンドのテスト、CSVの並列反復テストを順に実行する。
+
+CIの一部だけを再現する場合は、該当する行を実行する。
 
 ```powershell
 uv run --locked scripts/pdg.py lint python
@@ -137,11 +136,30 @@ uv run --locked scripts/pdg.py build backend
 uv run --locked scripts/pdg.py test backend
 ```
 
-`test scripts`はインストール済みLLVMの統合検証も実行する。
-LLVMなしでPythonの単体テストだけ実行する場合は`uv run --locked pytest scripts/tests`を使う。
-VS 2026 StableとWindows SDKのインストールは引き続き必要で、選択処理は共通の`vswhere`を使う。
-OS・VS/SDKのパッチ版まで同一にするものではない。選択された版はビルドログに記録する。
-リリース・benchmark専用workflowの実行範囲は通常のPR CIとは異なる。
+`test scripts`はインストール済みのLLVMを使う統合テストも実行する。
+LLVMなしでPythonの単体テストだけを実行するには、`uv run --locked pytest scripts/tests`を使う。
+
+### ローカルとCIでバージョンをそろえる仕組み
+
+通常のPRでは、CIでもローカルでも`pdg.py`と`CMakePresets.json`を使う。
+
+| 対象 | バージョンの指定元 |
+| --- | --- |
+| Python / uv | `.python-version` / `pyproject.toml` |
+| Ruff、pytestなどのPython依存関係 | `uv.lock` |
+| Node、Bun、LLVM、CMake、Ninja | `mise.toml`と`mise.lock` |
+| Vite+とnpmパッケージ | `frontend/package.json`と`frontend/bun.lock` |
+
+`uv run --locked`は開発用の依存関係をそろえ、設定と`uv.lock`が一致しなければ停止する。
+`pdg.py`はmiseからNode、Bun、CMake、Ninjaの指定版のパスを取得し、各ツールを直接実行する。
+
+フロントエンドの依存関係は毎回`bun.lock`に従ってインストールする。依存関係を更新するときだけ、明示的に`bun.lock`を更新する。
+パッケージスクリプト内の`vp`は`frontend/node_modules`のVite+を使う。
+
+Visual Studio 2026 StableとWindows SDKは事前にインストールする。Visual Studioの検出には共通の`vswhere`を使う。
+OS、Visual Studio、SDKのパッチバージョンは環境によって異なる。選択されたバージョンはビルドログで確認できる。
+
+リリース用とベンチマーク用のワークフローは、通常のPRとは検証範囲が異なる。
 
 ## ドキュメント
 
