@@ -188,6 +188,7 @@ $LASTEXITCODE
 | 表示 | 判断・次の操作 |
 | --- | --- |
 | `No untrusted config files found` | 新たに信頼する設定がないという意味。導入失敗ではない |
+| `unsupported lockfile version` または `mise version ... is required` | `mise --version`を確認し、`mise.toml`の`min_version`以上に更新してから同じコマンドを再実行する |
 | 個人用ツールのlock警告 + install終了コード0 | 指定した導入処理は成功。`pdg.py`による固定版確認へ進む |
 | install終了コードが0以外 | 後続を止め、対象ツールのERROR・ダウンロード・checksum等の詳細を確認 |
 | `no Python executable was found` | miseとは別のPython環境の問題。上の復旧手順へ |
