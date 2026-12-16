@@ -28,8 +28,11 @@ ODBC ドライバは公式サイトから入手する。
 
 ## ビルド
 
-必要ツール: Visual Studio 2026 Stable (18.x, C++。Build Tools可) / mise / uv (`pyproject.toml`の指定版)。
-Node・Bun・LLVMは`mise.toml`と`mise.lock`、Vite+は`frontend/package.json`と`frontend/bun.lock`で管理する。
+必要ツール: Visual Studio 2026 Stable (18.x, C++。Build Tools可) / [mise](https://mise.jdx.dev/installing-mise.html) / uv (`pyproject.toml`の指定版)。
+`mise.lock`の形式4を読み取るにはmise 2026.11.1以降が必要。`mise --version`で使用中のバージョンを確認し、
+[設定ファイル](./mise.toml)の`min_version`を下回る場合は、セットアップ前にmiseを更新する。
+
+Node・Bun・LLVM・CMake・Ninjaは`mise.toml`と`mise.lock`、Vite+は`frontend/package.json`と`frontend/bun.lock`で管理する。
 グローバルVite+ CLIやDockerの導入は不要。
 
 ### 初回セットアップ
@@ -82,19 +85,21 @@ uv run scripts/pdg.py check Release # lint + test + build 一括
 ```
 
 C++ lint用のLLVMは、初回およびバージョン更新後にリポジトリルートで準備する。
-[mise](https://mise.jdx.dev/installing-mise.html)をインストールし、`mise`自体をPATHに追加してから実行する。
+[ビルドの前提条件](#ビルド)を満たすmiseをPATHに追加してから実行する。
 
 ```powershell
 mise trust
 mise install --locked github:llvm/llvm-project
+$LASTEXITCODE
 ```
 
 ツール名を指定することで、`mise.toml`で固定したLLVMだけをインストールする。
-引数なしの`mise install --locked`は個人のグローバル設定のツールも対象にするため、
-それらがlockされていないと失敗する。対象を限定しても個人用ツールの警告が残る場合は、
-コマンド直後の`$LASTEXITCODE`を確認する。`--locked`を外す必要はない。
-`mise trust`の`No untrusted config files found`は未信頼の設定がないという警告で、
-インストール失敗ではない。詳細は[トラブルシューティング](./docs/TROUBLESHOOTING.md#miseのllvmセットアップ)を参照。
+`unsupported lockfile version`や`mise version ... is required`が出たら、miseを更新し、`--locked`を付けたまま再実行する。
+
+`mise trust`の`No untrusted config files found`は、新たに信頼する設定がないことを示す。
+引数なしの`mise install --locked`は個人設定のツールも対象にするため、未固定のツールがあると失敗する場合がある。
+LLVMだけを指定して個人用ツールのlock警告が出ても、終了コードが`0`なら導入は成功。
+`0`以外なら作業を止め、[トラブルシューティング](./docs/TROUBLESHOOTING.md#miseのllvmセットアップ)を参照。
 
 以降の操作は上記の`uv run scripts/pdg.py ...`のまま。PowerShellのmise activationやLLVMのPATH追加は不要。
 ビルドスクリプトが`mise.toml`の完全固定バージョンを読み、mise管理の`clang-format`を絶対パスで実行する。
