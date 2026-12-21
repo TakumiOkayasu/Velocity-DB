@@ -32,7 +32,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -41,7 +41,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "5.1.0",
     "esbuild": "^0.28.2",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "lightningcss": "^1.33.0",
     "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "^7.0.2",
