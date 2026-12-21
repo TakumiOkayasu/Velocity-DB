@@ -178,8 +178,9 @@ jobs:
 
       - name: Setup mise
         if: steps.check-pr.outputs.skip == 'false'
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
+          cache: false
           minimum_release_age: 24h
           install: false
           export_path: false
@@ -435,9 +436,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.check-pr.outputs.skip == 'false'
 
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         if: steps.check-pr.outputs.skip == 'false'
         with:
+          cache: false
           minimum_release_age: 24h
           install: false
           export_path: false
