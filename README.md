@@ -33,7 +33,7 @@ ODBC ドライバは公式サイトから入手する。
 | 必要なツール | 条件 |
 | --- | --- |
 | Visual Studio 2026 Stable (18.x) | C++ビルドツールとWindows SDKを導入する。Build Toolsでも可 |
-| [mise](https://mise.jdx.dev/installing-mise.html) | [mise.toml](./mise.toml)の`min_version`以上。形式4の`mise.lock`を読むには2026.11.1以降が必要 |
+| [mise](https://mise.jdx.dev/installing-mise.html) | [mise.toml](./mise.toml)の`min_version`以上 |
 | uv | [pyproject.toml](./pyproject.toml)の指定版 |
 
 `mise`と`uv`をPATHに追加する。Dockerやグローバル版のVite+ CLIは不要。
@@ -152,6 +152,8 @@ LLVMなしでPythonの単体テストだけを実行するには、`uv run --loc
 
 `uv run --locked`は開発用の依存関係をそろえ、設定と`uv.lock`が一致しなければ停止する。
 `pdg.py`はmiseからNode、Bun、CMake、Ninjaの指定版のパスを取得し、各ツールを直接実行する。
+`[tool_config] locked = true`により、通常のインストールやツールの実行では`mise.lock`を更新しない。
+ツールの指定版を変更する場合は`mise.toml`を編集し、`mise lock --platform linux-x64,windows-x64`で更新する。
 
 フロントエンドの依存関係は毎回`bun.lock`に従ってインストールする。依存関係を更新するときだけ、明示的に`bun.lock`を更新する。
 パッケージスクリプト内の`vp`は`frontend/node_modules`のVite+を使う。
