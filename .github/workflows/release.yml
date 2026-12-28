@@ -114,7 +114,7 @@ jobs:
           zip -r "../Velocity-DB-${REF_NAME}.zip" .
 
       - name: Create Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           files: Velocity-DB-${{ github.ref_name }}.zip
           generate_release_notes: true
