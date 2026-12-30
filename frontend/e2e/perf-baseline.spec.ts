@@ -2,12 +2,15 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { recordBenchResults } from './helpers/benchRecorder';
 
+const MEASUREMENT = 'react-profiler-render-to-commit' as const;
+
 /**
  * #494/#597 Frontend 計測基盤 — 初回マウント duration ベースライン取得 (自動化)
  *
- * useFirstRenderMark / useERDiagramRenderMark (frontend/src/utils/perfMarks.ts) が記録する
+ * RenderMeasure (frontend/src/utils/perfMarks.tsx) が記録する
  * measure entry を取得する。dev server (Vite) 経由のため duration は production preview /
- * WebView2 と一致しない。リグレッション検出の基準値として記録する。
+ * WebView2 と一致しない。Profiler の startTime から commitTime (commit 開始時刻) までを記録する。
+ * 通常の production preview では Profiler が無効なので、本 spec は dev server で実行する。
  *
  * 実行方法: CLAUDE.md「E2Eテスト (Playwright)」参照 (image タグは bun.lock の @playwright/test バージョンに合わせること)
  *
@@ -217,14 +220,15 @@ async function collectDurations(page: Page): Promise<DurationEntry[]> {
   await page.addInitScript(MOCK_INVOKE_SCRIPT);
   await page.goto('/');
 
-  // startup mark が記録されるまで待機してから Ctrl+N を送る (networkidle 不使用:
+  // startup measure を待機する。操作可能かどうかは UI の locator で判定する (networkidle 不使用:
   // Vite dev の HMR WebSocket が networkidle 到達を妨げる場合があるため)
   await page.waitForFunction(() => performance.getEntriesByName('startup', 'measure').length > 0, {
     timeout: 15_000,
   });
 
-  // SqlEditor は新規タブ作成でマウントされる (#391 spec と同じ手法)。
-  await page.keyboard.press('Control+n');
+  // Profiler の commit はショートカット登録完了を保証しないため、UI から新規タブを開く。
+  await page.getByTitle('新規タブ (Ctrl+N)').click();
+  await page.getByRole('button', { name: '新規クエリ', exact: true }).click();
 
   await page.waitForFunction(
     (names) =>
@@ -259,6 +263,7 @@ test.describe('#494 perf baseline', () => {
         scenario: 'app-mount',
         metric: d.name,
         durationMs: d.duration_ms,
+        measurement: MEASUREMENT,
         targetMs: d.name === 'startup' ? STARTUP_TARGET_MS : undefined,
       }))
     );
@@ -318,7 +323,7 @@ test.describe('#597 ER diagram baseline', () => {
     // インポート実行
     await page.click('button:has-text("ER図にインポート")');
 
-    // er-diagram-50 measure entry が記録されるまで待機 (50 テーブルが描画されると hook が発火)
+    // er-diagram-50 measure entry が記録されるまで待機 (50 テーブル以上の commit で Profiler が記録)
     await page.waitForFunction(
       () => performance.getEntriesByName('er-diagram-50', 'measure').length > 0,
       { timeout: 30_000 }
@@ -337,6 +342,7 @@ test.describe('#597 ER diagram baseline', () => {
         scenario: 'er-diagram',
         metric: 'er-diagram-50',
         durationMs,
+        measurement: MEASUREMENT,
         targetMs: ER_DIAGRAM_TARGET_MS,
       },
     ]);
@@ -403,7 +409,9 @@ test.describe('#501 ResultGrid baseline', () => {
 
     // #515: assertion より前に docs/perf/e2e-benchmark.json へ記録 (fail しても実測値を残す)
     // 上限 assertion 未導入のため targetMs は省略 (#501 最適化完了後に追加)
-    recordBenchResults([{ scenario: 'result-grid', metric: 'result-grid-1k', durationMs }]);
+    recordBenchResults([
+      { scenario: 'result-grid', metric: 'result-grid-1k', durationMs, measurement: MEASUREMENT },
+    ]);
     test
       .info()
       .annotations.push({ type: 'perf-baseline', description: `result-grid-1k=${durationMs}ms` });

@@ -14,7 +14,7 @@ import {
   type FolderTreeNode,
   groupProfilesByFolder,
 } from '../../utils/groupProfilesByFolder';
-import { useFirstRenderMark } from '../../utils/perfMarks';
+import { RenderMeasure } from '../../utils/perfMarks';
 import { pruneCollapsedFolders } from '../../utils/pruneCollapsedFolders';
 import type { ExpandableType } from '../../utils/treeNode';
 import { DialogOverlay } from '../common/DialogOverlay';
@@ -27,8 +27,15 @@ interface ObjectTreeProps {
   onTableOpen?: (tableName: string, tableType: ExpandableType, connectionId?: string) => void;
 }
 
-export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
-  useFirstRenderMark('object-tree');
+export function ObjectTree(props: ObjectTreeProps) {
+  return (
+    <RenderMeasure target="object-tree">
+      <ObjectTreeContent {...props} />
+    </RenderMeasure>
+  );
+}
+
+function ObjectTreeContent({ filter, onTableOpen }: ObjectTreeProps) {
   const { connections, profileVersion } = useConnectionStore(
     useShallow((state) => ({
       connections: state.connections,
@@ -47,18 +54,21 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
   const [confirmingProfile, setConfirmingProfile] = useState<SavedConnectionProfile | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [previousTree, setPreviousTree] = useState(profileTree);
+
+  // Prune against the tree React will render, not intermediate batched responses.
+  if (previousTree !== profileTree) {
+    setPreviousTree(profileTree);
+    const next = pruneCollapsedFolders(collapsedFolders, collectFolderPaths(profileTree.folders));
+    if (next) setCollapsedFolders(next);
+  }
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- profileVersion is an intentional re-fetch trigger
   useEffect(() => {
     const fetchProfiles = async () => {
       try {
         const result = await connectionProfileProvider.getConnectionProfiles();
-        const nextTree = groupProfilesByFolder(result.profiles.map(normalizeProfile));
-        const existing = collectFolderPaths(nextTree.folders);
-        setProfileTree(nextTree);
-        // Drop collapsed state for folders that no longer exist, so a recreated
-        // folder of the same name doesn't inherit a stale "closed" flag.
-        setCollapsedFolders((prev) => pruneCollapsedFolders(prev, existing) ?? prev);
+        setProfileTree(groupProfilesByFolder(result.profiles.map(normalizeProfile)));
       } catch (error) {
         console.error('Failed to fetch profiles:', error);
       }

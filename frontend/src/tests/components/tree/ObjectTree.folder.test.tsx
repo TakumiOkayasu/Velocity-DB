@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const addConnectionMock = vi.fn().mockResolvedValue({});
@@ -71,6 +71,16 @@ const buildProfile = (id: string, name: string, folderPath?: string): ProfileFix
 const setProfiles = (profiles: ProfileFixture[]) => {
   vi.mocked(bridge.getConnectionProfiles).mockResolvedValue({ profiles });
 };
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {
+    throw new Error('Promise executor has not run');
+  };
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 const getFolderPaths = () =>
   screen.queryAllByTestId('folder-node').map((el) => el.dataset.folderPath ?? '');
@@ -163,6 +173,36 @@ describe('ObjectTree folder grouping', () => {
       ]);
     });
     expect(getFolderPaths()).toEqual(['Work', 'Personal']);
+  });
+
+  it('keeps a folder closed when only an uncommitted intermediate response removes it', async () => {
+    const work = buildProfile('p1', 'WorkA', 'Work');
+    const personal = buildProfile('p2', 'HomeA', 'Personal');
+    setProfiles([work, personal]);
+    const { rerender } = render(<ObjectTree filter="" />);
+
+    await screen.findByTitle('Work');
+    fireEvent.click(screen.getByTitle('Work'));
+    expect(screen.queryByText('WorkA')).not.toBeInTheDocument();
+
+    const oldResponse = deferred<{ profiles: ProfileFixture[] }>();
+    const newResponse = deferred<{ profiles: ProfileFixture[] }>();
+    vi.mocked(bridge.getConnectionProfiles)
+      .mockReturnValueOnce(oldResponse.promise)
+      .mockReturnValueOnce(newResponse.promise);
+    mockState.profileVersion += 1;
+    rerender(<ObjectTree filter="" />);
+    mockState.profileVersion += 1;
+    rerender(<ObjectTree filter="" />);
+
+    await act(async () => {
+      oldResponse.resolve({ profiles: [personal] });
+      newResponse.resolve({ profiles: [work, { ...personal, name: 'HomeB' }] });
+    });
+
+    expect(getFolderPaths()).toEqual(['Work', 'Personal']);
+    expect(screen.getByText('HomeB')).toBeInTheDocument();
+    expect(screen.queryByText('WorkA')).not.toBeInTheDocument();
   });
 
   it('preserves profile order within a folder', async () => {

@@ -26,6 +26,8 @@ export type BenchEntry = {
   metric: string;
   /** 計測値 (ms)。measure entry が取得できなかった場合は null */
   durationMs: number | null;
+  /** 旧記録や tree-expand には付与されない。異なる計測境界の値は直接比較しない。 */
+  measurement?: 'react-profiler-render-to-commit';
   /** リグレッション上限 (ms)。上限 assertion のないメトリクスでは省略 */
   targetMs?: number;
 };

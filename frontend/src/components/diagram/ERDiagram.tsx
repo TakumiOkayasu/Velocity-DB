@@ -30,7 +30,7 @@ import {
 } from '../../store/erDiagramStore';
 import type { ERRelationEdge, ERShapeNode, ERTableNode } from '../../types';
 import { ALL_PAGES, DEFAULT_PAGE, GRID_LAYOUT } from '../../utils/erDiagramConstants';
-import { useERDiagramRenderMark } from '../../utils/perfMarks';
+import { RenderMeasure } from '../../utils/perfMarks';
 import styles from './ERDiagram.module.css';
 import { ERDiagramSearch } from './ERDiagramSearch';
 import { ShapeNode } from './ShapeNode';
@@ -278,7 +278,16 @@ function ERDiagramSearchBridge({
   return <ERDiagramSearch tables={allTables} onSelect={selectTable} />;
 }
 
-export function ERDiagram({ onTableClick, onOpenImportDialog }: ERDiagramProps) {
+export function ERDiagram(props: ERDiagramProps) {
+  const tableCount = useERDiagramStore((s) => s.tables.length);
+  return (
+    <RenderMeasure target="er-diagram-50" enabled={tableCount >= 50}>
+      <ERDiagramContent {...props} />
+    </RenderMeasure>
+  );
+}
+
+function ERDiagramContent({ onTableClick, onOpenImportDialog }: ERDiagramProps) {
   const {
     pages,
     selectedPage,
@@ -296,8 +305,6 @@ export function ERDiagram({ onTableClick, onOpenImportDialog }: ERDiagramProps) 
   const canvasBackground = backgroundColor || themeBackground;
   const allTables = useERDiagramStore((s) => s.tables);
   const hasData = totalTableCount > 0;
-
-  useERDiagramRenderMark(totalTableCount);
 
   // 「すべて」タブ時はグリッド再配置（ページ間で座標が重複するため）
   const layoutTables = useMemo(

@@ -9,7 +9,11 @@
 | `app-mount` | `object-tree` | ObjectTree 初回マウント | — |
 | `app-mount` | `sql-editor` | SqlEditor (Monaco) 初回マウント | — |
 | `er-diagram` | `er-diagram-50` | ER 図 50 テーブルのレンダリング | 500 ms |
-| `result-grid` | `result-grid-1k` | クエリ実行 → 1000 行 × 10 列の結果表示 | — (#501 完了後に追加) |
+| `result-grid` | `result-grid-1k` | 1000 行 × 10 列のクエリ実行時の初回 mount (結果描画完了ではない) | — (#501 完了後に追加) |
+
+#887 から初回表示計測は React Profiler の render 開始 → commit 開始時刻に変更された。
+通常の production preview では記録されないため、perf spec は Vite dev server で実行する
+(`VELOCITYDB_E2E_PREVIEW=1` は使用しない)。tree-expand は従来の計測方式を維持する。
 
 ## 実行方法 (ローカル)
 
@@ -52,13 +56,16 @@ docker run --rm -v "C:/prog/Velocity-DB://app" \
     {
       "scenario": "app-mount",   // シナリオ識別子
       "metric": "startup",       // performance measure 名
-      "durationMs": 191.7,       // 計測値 (ms)。取得失敗時は null
+      "durationMs": 123.4,       // 計測値 (ms)。取得失敗時は null
+      "measurement": "react-profiler-render-to-commit", // #887 以降の初回表示計測
       "targetMs": 230            // リグレッション上限 (上限 assertion のない metric では省略)
     }
   ]
 }
 ```
 
+- `measurement` がない初回表示計測は旧方式 (render → passive effect)。
+  計測方式が異なる値は直接比較しない。新方式のベースラインは再計測が必要。
 - 同一 `scenario` + `metric` のエントリは再実行のたびに上書きされる ("latest" ファイル)。
   ベンチ spec 全体を実行すれば全エントリが最新値になる。
 - 記録はリグレッション上限 assertion より前に行うため、上限超過でテストが fail しても
@@ -73,7 +80,8 @@ production WebView2 / 実 DB (ODBC) の実測値ではない。C++ backend・実
 
 また、コンテナ実行はホスト直接実行より遅い。リグレッション上限
 (`STARTUP_TARGET_MS` = 230 ms, `ER_DIAGRAM_TARGET_MS` = 500 ms) は較正時の開発マシンの
-Docker 実行 (startup 実測 191.7 ms) 基準であり、異なるマシンでは超過する可能性がある。
+Docker 実行 (旧方式 startup 実測 191.7 ms) 基準であり、異なるマシンでは超過する可能性がある。
+上限 assertion は変更していないが、新方式に対する較正は未実施。
 上限を安易に引き上げず、環境差か実リグレッションかを切り分けること。
 
 既知の計測特性:
