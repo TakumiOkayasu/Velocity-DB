@@ -39,18 +39,18 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "@vitejs/plugin-react": "^6.3.1",
-    "@vitest/coverage-v8": "5.1.0",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "^0.28.2",
     "jsdom": "^31.3.0",
     "lightningcss": "^1.33.0",
     "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "^7.1.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.11.1",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.11.1",
-    "vitest": "5.1.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vitest": "5.1.2"
   }
 }
