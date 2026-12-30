@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { useWhereFilter } from '../../components/grid/hooks/useWhereFilter';
 
@@ -30,6 +31,40 @@ function setup(
 }
 
 describe('useWhereFilter', () => {
+  it('クエリ切り替え直後の最初のコミットから新しい WHERE 句とエラー状態を表示する', () => {
+    const commits: { queryId: string | null; whereClause: string; error: string | null }[] = [];
+    const applyWhereFilter = vi.fn().mockResolvedValue(null);
+    const hook = renderHook(
+      (props: SetupProps) => {
+        const filter = useWhereFilter({ ...props, applyWhereFilter });
+        useLayoutEffect(() => {
+          commits.push({
+            queryId: props.activeQueryId,
+            whereClause: filter.whereClause,
+            error: filter.whereFilterError,
+          });
+        });
+        return filter;
+      },
+      { initialProps: { activeQueryId: 'q1', queryConnectionId: 'c1', storedWhereClause: '' } }
+    );
+
+    act(() => {
+      hook.result.current.setWhereClause('age > 18');
+      hook.result.current.setWhereFilterError('syntax error');
+    });
+    commits.length = 0;
+
+    hook.rerender({
+      activeQueryId: 'q2',
+      queryConnectionId: 'c1',
+      storedWhereClause: 'status = 1',
+    });
+
+    expect(commits).toEqual([{ queryId: 'q2', whereClause: 'status = 1', error: null }]);
+    expect(applyWhereFilter).not.toHaveBeenCalled();
+  });
+
   it('アクティブクエリが切り替わると storedWhereClause に同期する', () => {
     const { hook } = setup();
 

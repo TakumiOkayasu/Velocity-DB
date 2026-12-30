@@ -43,7 +43,7 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
     reportResult,
   } = useConnectionFeedback();
   const attemptRef = useRef(0);
-  const [profiles, setProfiles] = useState<SavedConnectionProfile[]>([]);
+  const [profileTree, setProfileTree] = useState(() => groupProfilesByFolder([]));
   const [confirmingProfile, setConfirmingProfile] = useState<SavedConnectionProfile | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
@@ -53,7 +53,12 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
     const fetchProfiles = async () => {
       try {
         const result = await connectionProfileProvider.getConnectionProfiles();
-        setProfiles(result.profiles.map(normalizeProfile));
+        const nextTree = groupProfilesByFolder(result.profiles.map(normalizeProfile));
+        const existing = collectFolderPaths(nextTree.folders);
+        setProfileTree(nextTree);
+        // Drop collapsed state for folders that no longer exist, so a recreated
+        // folder of the same name doesn't inherit a stale "closed" flag.
+        setCollapsedFolders((prev) => pruneCollapsedFolders(prev, existing) ?? prev);
       } catch (error) {
         console.error('Failed to fetch profiles:', error);
       }
@@ -71,15 +76,6 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
     }
     return map;
   }, [connections]);
-
-  const profileTree = useMemo(() => groupProfilesByFolder(profiles), [profiles]);
-
-  // Drop collapsed state for folders that no longer exist, so a recreated
-  // folder of the same name doesn't inherit a stale "closed" flag.
-  useEffect(() => {
-    const existing = collectFolderPaths(profileTree.folders);
-    setCollapsedFolders((prev) => pruneCollapsedFolders(prev, existing) ?? prev);
-  }, [profileTree]);
 
   const toggleFolder = useCallback((folderPath: string) => {
     setCollapsedFolders((prev) => {
@@ -184,7 +180,9 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
       {profileTree.folders.map((node) => renderFolder(node, 0))}
       {profileTree.rootProfiles.map(renderProfile)}
 
-      {profiles.length === 0 && <div className={styles.noConnection}>接続なし</div>}
+      {profileTree.folders.length === 0 && profileTree.rootProfiles.length === 0 && (
+        <div className={styles.noConnection}>接続なし</div>
+      )}
 
       {/* Connection confirmation dialog */}
       {confirmingProfile && (

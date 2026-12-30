@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 interface UseWhereFilterParams {
   activeQueryId: string | null;
@@ -19,13 +19,13 @@ export function useWhereFilter({
 }: UseWhereFilterParams) {
   const [whereClause, setWhereClause] = useState(storedWhereClause);
   const [whereFilterError, setWhereFilterError] = useState<string | null>(null);
+  const [previousQueryId, setPreviousQueryId] = useState(activeQueryId);
 
-  /* oxlint-disable react-hooks/exhaustive-deps -- intentionally triggered by activeQueryId change */
-  useEffect(() => {
+  if (previousQueryId !== activeQueryId) {
+    setPreviousQueryId(activeQueryId);
     setWhereClause(storedWhereClause);
     setWhereFilterError(null);
-  }, [activeQueryId]);
-  /* oxlint-enable react-hooks/exhaustive-deps */
+  }
 
   const whereKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {

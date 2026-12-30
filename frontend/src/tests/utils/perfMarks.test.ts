@@ -20,6 +20,20 @@ describe('useFirstRenderMark', () => {
     expect(measures).toHaveLength(1);
   });
 
+  it('marks the start during render rather than waiting until after the commit', () => {
+    const renderMarks: number[][] = [];
+    renderHook(() => {
+      useFirstRenderMark('render-target');
+      renderMarks.push([
+        performance.getEntriesByName('render-target:start', 'mark').length,
+        performance.getEntriesByName('render-target:end', 'mark').length,
+      ]);
+    });
+
+    expect(renderMarks).toEqual([[1, 0]]);
+    expect(performance.getEntriesByName('render-target', 'measure')).toHaveLength(1);
+  });
+
   it('does not record additional marks or measures on rerender', () => {
     const { rerender } = renderHook(() => useFirstRenderMark('rerender-target'));
     rerender();
@@ -79,6 +93,28 @@ describe('useERDiagramRenderMark', () => {
 
     expect(performance.getEntriesByName('er-diagram-50:start', 'mark')).toHaveLength(1);
     expect(performance.getEntriesByName('er-diagram-50:end', 'mark')).toHaveLength(1);
+    expect(performance.getEntriesByName('er-diagram-50', 'measure')).toHaveLength(1);
+  });
+
+  it('marks the start during the first qualifying render and ends after the commit', () => {
+    const renderMarks: number[][] = [];
+    const { rerender } = renderHook(
+      ({ count }) => {
+        useERDiagramRenderMark(count);
+        renderMarks.push([
+          performance.getEntriesByName('er-diagram-50:start', 'mark').length,
+          performance.getEntriesByName('er-diagram-50:end', 'mark').length,
+        ]);
+      },
+      { initialProps: { count: 49 } }
+    );
+
+    rerender({ count: 50 });
+
+    expect(renderMarks).toEqual([
+      [0, 0],
+      [1, 0],
+    ]);
     expect(performance.getEntriesByName('er-diagram-50', 'measure')).toHaveLength(1);
   });
 

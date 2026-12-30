@@ -8,6 +8,7 @@ export function useFirstRenderMark(target: string): void {
   const startMarked = useRef(false);
   const measured = useRef(false);
 
+  // oxlint-disable-next-line react/refs -- 初回レンダリングを計測範囲に含めるため、開始時刻を render 中に記録する
   if (!startMarked.current) {
     performance.mark(`${target}:start`);
     startMarked.current = true;
@@ -85,6 +86,7 @@ export function useERDiagramRenderMark(tableCount: number, threshold = 50): void
   const startMarked = useRef(false);
   const measured = useRef(false);
 
+  // oxlint-disable-next-line react/refs -- 閾値達成時のレンダリング開始から計測するため
   if (!startMarked.current && tableCount >= threshold) {
     performance.mark(`${target}:start`);
     startMarked.current = true;

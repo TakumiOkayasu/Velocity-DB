@@ -6,12 +6,15 @@ const cancelConnectionMock = vi.fn();
 
 type MockConnection = { id: string; name: string; isActive: boolean };
 
-const mockState: { connections: MockConnection[] } = { connections: [] };
+const mockState: { connections: MockConnection[]; profileVersion: number } = {
+  connections: [],
+  profileVersion: 0,
+};
 
 vi.mock('../../../store/connectionStore', () => {
   const useConnectionStore = (
     selector?: (s: { connections: MockConnection[]; profileVersion: number }) => unknown
-  ) => (selector ? selector({ connections: mockState.connections, profileVersion: 0 }) : null);
+  ) => (selector ? selector(mockState) : null);
   (useConnectionStore as unknown as { getState: () => unknown }).getState = () => ({
     connections: mockState.connections,
     activeConnectionId: null,
@@ -75,6 +78,7 @@ const getFolderPaths = () =>
 describe('ObjectTree folder grouping', () => {
   beforeEach(() => {
     mockState.connections = [];
+    mockState.profileVersion = 0;
     addConnectionMock.mockClear();
     cancelConnectionMock.mockClear();
   });
@@ -130,6 +134,35 @@ describe('ObjectTree folder grouping', () => {
     await waitFor(() => {
       expect(screen.queryAllByTestId('profile-node')).toHaveLength(0);
     });
+  });
+
+  it('reopens a recreated folder without reopening other collapsed folders', async () => {
+    const work = buildProfile('p1', 'WorkA', 'Work');
+    const personal = buildProfile('p2', 'HomeA', 'Personal');
+    setProfiles([work, personal]);
+    const { rerender } = render(<ObjectTree filter="" />);
+
+    await screen.findByTitle('Work');
+    fireEvent.click(screen.getByTitle('Work'));
+    fireEvent.click(screen.getByTitle('Personal'));
+    expect(screen.queryAllByTestId('profile-node')).toHaveLength(0);
+
+    setProfiles([personal]);
+    mockState.profileVersion += 1;
+    rerender(<ObjectTree filter="" />);
+    await waitFor(() => expect(screen.queryByTitle('Work')).toBeNull());
+    expect(screen.queryAllByTestId('profile-node')).toHaveLength(0);
+
+    setProfiles([work, personal]);
+    mockState.profileVersion += 1;
+    rerender(<ObjectTree filter="" />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('profile-node').map((el) => el.dataset.profileName)).toEqual([
+        'WorkA',
+      ]);
+    });
+    expect(getFolderPaths()).toEqual(['Work', 'Personal']);
   });
 
   it('preserves profile order within a folder', async () => {
