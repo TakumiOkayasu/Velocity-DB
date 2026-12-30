@@ -50,15 +50,21 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- profileVersion is an intentional re-fetch trigger
   useEffect(() => {
+    let ignore = false;
     const fetchProfiles = async () => {
       try {
         const result = await connectionProfileProvider.getConnectionProfiles();
+        // A newer profileVersion may start another request before this one resolves.
+        if (ignore) return;
         setProfiles(result.profiles.map(normalizeProfile));
       } catch (error) {
         console.error('Failed to fetch profiles:', error);
       }
     };
     fetchProfiles();
+    return () => {
+      ignore = true;
+    };
   }, [profileVersion]);
 
   // Lookup map: profile.id → active Connection. Profile-derived connections carry profileId
