@@ -45,12 +45,12 @@
     "lightningcss": "^1.33.0",
     "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "^7.1.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
-    "vite-plus": "1.6.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.11.1",
+    "vite-plus": "1.11.1",
     "vitest": "5.1.0"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.11.1",
     "vitest": "5.1.0"
   }
 }
