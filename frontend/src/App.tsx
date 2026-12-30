@@ -6,10 +6,17 @@ import { useSuppressNativeSelectAll } from './hooks/useSuppressNativeSelectAll';
 import { useConnectionStore } from './store/connectionStore';
 import { useQueryStore } from './store/queryStore';
 import { initializeApplication } from './connections/initializeApplication';
-import { useStartupMark } from './utils/perfMarks';
+import { RenderMeasure } from './utils/perfMarks';
 
 function App() {
-  useStartupMark();
+  return (
+    <RenderMeasure target="startup">
+      <AppContent />
+    </RenderMeasure>
+  );
+}
+
+function AppContent() {
   useEffect(() => {
     void initializeApplication();
   }, []);

@@ -7,7 +7,7 @@ import { recordBenchResults } from './helpers/benchRecorder';
  *
  * mocked window.invoke (page.addInitScript) で 5,000 テーブル + 5,000 ビュー (計 10,000
  * table/view ノード + カラム) のスキーマを返し、以下の 2 つの展開操作の応答時間を
- * `tree-expand` measure (frontend/src/utils/perfMarks.ts) から取得する:
+ * `tree-expand` measure (frontend/src/utils/perfMarks.tsx) から取得する:
  *
  * 1. tree-expand-tables-5000: "Tables (5000)" フォルダ展開 (クリック → 5,000 行 commit 完了)。
  *    展開後ツリーの初回レンダリングに相当する。

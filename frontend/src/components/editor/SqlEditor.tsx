@@ -22,7 +22,7 @@ import {
   setSqlMarkers,
 } from '../../utils/editorMarkers';
 import { log } from '../../utils/logger';
-import { useFirstRenderMark } from '../../utils/perfMarks';
+import { RenderMeasure } from '../../utils/perfMarks';
 import { formatSQL } from '../../utils/sqlFormat';
 import { createCompletionProvider } from './completionProvider';
 import { createInlayHintProvider } from './inlayHintProvider';
@@ -54,7 +54,14 @@ function useApplyMarkers(
 }
 
 export function SqlEditor() {
-  useFirstRenderMark('sql-editor');
+  return (
+    <RenderMeasure target="sql-editor">
+      <SqlEditorContent />
+    </RenderMeasure>
+  );
+}
+
+function SqlEditorContent() {
   const activeQuery = useActiveQuery();
   const activeQueryId = activeQuery?.id ?? null;
   const { updateQuery } = useQueryActions();

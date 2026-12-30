@@ -36,9 +36,9 @@
 | ------ | ------ |
 | 実装ファイル | `backend/webview_app.cpp:57-153` |
 | 実装手法 | WebView2 直接初期化 (`webview::webview`)、ブラウザキャッシュ無効化、仮想ホスト経由ナビゲート |
-| 計測機構 | `useStartupMark()` hook (`frontend/src/utils/perfMarks.ts`) が React app 初回マウントの `startup:start` / `startup:end` mark を打ち、`startup` measure entry を記録する |
+| 計測機構 | `RenderMeasure` (`frontend/src/utils/perfMarks.tsx`) が React app 初回 commit の `startup:start` / `startup:end` mark を打ち、`startup` measure entry を記録する |
 | 計測手段 | E2E spec (`frontend/e2e/perf-baseline.spec.ts`) が Playwright (Chromium headless) で自動計測 (ベースライン 191.7ms, 2026-06-03)。**注**: Playwright は Chromium を直接起動するため WebView2 実機値とは乖離する。WebView2 での backend 起動コスト (プロセス起動 → WebView2 host 完成) は対象外 |
-| 達成判定 | **✅ 191.7ms (Playwright Chromium headless + Vite dev, 2026-06-03)**。production WebView2 実機値は別途計測が必要 |
+| 達成判定 | **旧計測値 191.7ms (Playwright Chromium headless + Vite dev, 2026-06-03)**。新方式と production WebView2 実機値は未計測 |
 
 ### #2. SQL Server 接続 < 50ms
 
@@ -66,9 +66,9 @@
 | ------ | ------ |
 | 実装ファイル | `frontend/src/components/grid/GridTable.tsx:47-82`, `frontend/src/components/grid/ResultGrid.tsx`, `frontend/src/store/query/slices/dataViewSlice.ts` |
 | 実装手法 | TanStack React Virtual で行を仮想化。`broken-state` 検出時は `FALLBACK_RENDER_LIMIT=50` で先頭行のみ描画 (issue #417 参照) |
-| 計測機構 | `useFirstRenderMark('result-grid')` hook (`frontend/src/utils/perfMarks.ts`) が ResultGrid 初回マウント時に `result-grid` measure を記録 |
+| 計測機構 | `RenderMeasure` (`frontend/src/utils/perfMarks.tsx`) が ResultGrid 初回 commit 時に `result-grid` measure を記録 |
 | 計測手段 | `frontend/e2e/perf-baseline.spec.ts` (#501 describe) が接続 mock → F9 実行 → 1000行 × 10列フィクスチャで ResultGrid を mount → measure 取得 |
-| 達成判定 | **🔍 161.3ms (Playwright headless, 1000行×10列 mock, 2026-06-03)**。目標 100ms を超過。ただし本計測は最適化前のベースライン値 (#501 実装後に再計測予定) |
+| 達成判定 | **旧計測値 161.3ms (Playwright headless, 1000行×10列 mock, 2026-06-03)**。目標 100ms を超過。ただし旧計測方式・最適化前のベースライン値 (新方式では再計測が必要) |
 | ベースライン値 (2026-06-03) | result-grid-1k: 161.3ms (1000行×10列, Playwright Chromium headless + Vite dev) |
 
 ### #5. 仮想スクロール 60fps 安定
@@ -121,9 +121,9 @@
 | ------ | ------ |
 | 実装ファイル | `frontend/src/components/diagram/ERDiagram.tsx:1-100` |
 | 実装手法 | React Flow (`@xyflow/react`)、ノード/エッジの memo 化、`GRID_LAYOUT` 自動配置 |
-| 計測機構 | `useERDiagramRenderMark(tableCount, threshold=50)` hook (`frontend/src/utils/perfMarks.ts`) が 50テーブル到達時に `er-diagram-50` measure を記録 |
+| 計測機構 | `RenderMeasure` (`frontend/src/utils/perfMarks.tsx`) が 50テーブル以上の初回 commit 時に `er-diagram-50` measure を記録 |
 | 計測手段 | `frontend/e2e/perf-baseline.spec.ts` (#597 describe) が Docker Playwright で「新規ER図」タブ → フィクスチャ (`frontend/e2e/fixtures/er-diagram-50tables.json`, 50テーブル) をインポート → measure 取得 |
-| 達成判定 | **✅ 77.2ms (Playwright Chromium headless + Vite dev, 2026-06-03)**。目標 500ms を大幅に下回る |
+| 達成判定 | **旧計測値 77.2ms (Playwright Chromium headless + Vite dev, 2026-06-03)**。新方式では再計測が必要 |
 
 ### #10. クエリ履歴検索 (1万件) < 100ms
 
@@ -267,10 +267,19 @@ Select-String -Path log\backend.log -Pattern '\[ipc-prof\]'
 | ResultGrid | `frontend/src/components/grid/ResultGrid.tsx` | `result-grid` | ⚠️ 手動 (クエリ実行後) | #4 結果表示開始 < 100ms |
 | ERDiagram (50 テーブル以上) | `frontend/src/components/diagram/ERDiagram.tsx` | `er-diagram-50` | ✅ E2E spec (#597) | #9 ER 図 50 テーブル < 500ms |
 
-各コンポーネントは `useFirstRenderMark` (`frontend/src/utils/perfMarks.ts`) で初回マウントの `${name}:start` / `${name}:end` mark を打ち、`${name}` の measure entry を Performance API に記録する。再レンダリングでは記録しない (初回マウントのみ)。
+各コンポーネントは `RenderMeasure` (`frontend/src/utils/perfMarks.tsx`) で計測する。
+React Profiler の `startTime` / `commitTime` (commit 開始時刻) を使用し、commit された最初の適格な
+レンダリングに対して同名の mark / measure を一度記録する。ER 図は 50 テーブル以上が条件となる。
+未 commit のレンダリングは記録されない。
 
-- `useStartupMark()` は `useFirstRenderMark('startup')` のラッパー (App ルート専用)。
-- `useERDiagramRenderMark(tableCount, threshold=50)` は `tableCount` が `threshold` 以上に達した最初のレンダリング時のみ mark を打つ条件付き hook。閾値未達の ER 図 (例: 49 テーブル) では mark が記録されない仕様。
+通常の production build では React Profiler が無効なので、これらの measure は記録されない。
+以下の dev server で計測すること。tree-expand の操作計測は従来どおり。
+
+**計測境界の変更 (#887)**: 旧計測値は render 中の mark から passive effect まで、新計測値は
+Profiler の render 開始から commit 開始時刻まで。過去のベースライン値と直接比較できない。
+上限 assertion は維持するが、新方式でのベースラインは未較正である。
+実機の描画完了・IPC・アプリ全体の起動時間は保証しない。
+`result-grid` は初回 mount (実行中表示を含む) の計測であり、1,000 行の描画完了を保証しない。
 
 ### 初回レンダリング時間の取得手順
 
@@ -304,7 +313,7 @@ performance.getEntriesByType('measure')
 
 Docker コマンドの詳細 (image タグ含む) は `CLAUDE.md`「E2Eテスト (Playwright)」を参照すること。image タグは `bun.lock` の `@playwright/test` バージョンと一致させる。
 
-`result-grid` は BottomPanel (クエリ実行後に表示) に mount されるため本 spec では取得しない。実機で接続 + クエリ実行後に DevTools Console で取得: `performance.getEntriesByType('measure').filter(e => e.name === 'result-grid')`
+`result-grid` は #501 describe でクエリ実行後に取得する。dev server で接続 + クエリ実行後に DevTools Console で取得: `performance.getEntriesByType('measure').filter(e => e.name === 'result-grid')`
 
 `er-diagram-50` (#9) は `#597 ER diagram baseline` describe ブロックで取得。「+ボタン → 新規ER図」→ `frontend/e2e/fixtures/er-diagram-50tables.json` をインポート → measure 記録の流れ。
 
@@ -322,6 +331,8 @@ Remove-Item Env:VELOCITYDB_BUNDLE_REPORT
 `gzipSize` / `brotliSize` を有効にしているため、各 chunk の raw / gzip / brotli サイズを併記レポートする。
 
 ### ベースライン値テーブル
+
+> 以下の Profiler 対象の数値は旧計測方式の履歴であり、新方式では再計測が必要。
 
 > **計測環境の注記**: 自動取得値は Docker (Node.js Playwright 公式 image) + Chromium headless + Vite dev server で取得。production WebView2 + 実機値とは異なる (リグレッション検出用途)。
 
@@ -342,8 +353,8 @@ Remove-Item Env:VELOCITYDB_BUNDLE_REPORT
 | ERDiagram (50 テーブル) | 「新規ER図」→ 50テーブルフィクスチャインポート | 77.2 | 2026-06-03 | Docker Linux + Chromium headless + Vite dev |
 
 > `startup` / `ObjectTree` / `SqlEditor` は `frontend/e2e/perf-baseline.spec.ts` で自動取得可 (Docker + Node.js Playwright)。
-> `ResultGrid 空配列` はクエリ実行後に mount されるため実機で手動取得: `performance.getEntriesByType('measure').filter(e => e.name === 'result-grid')`
-> `ResultGrid 1000/10000 行` と `ERDiagram 50 テーブル` はフィクスチャ不在のため別タスク (#501 / #597)。
+> `ResultGrid 空配列` はクエリ実行後に mount されるため dev server で手動取得: `performance.getEntriesByType('measure').filter(e => e.name === 'result-grid')`
+> 1,000 行と ER 図 50 テーブルのフィクスチャは perf spec に存在する。10,000 行の計測は未実施。
 
 #### bundle 構成
 

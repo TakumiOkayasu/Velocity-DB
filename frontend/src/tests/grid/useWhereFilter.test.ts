@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { useWhereFilter } from '../../components/grid/hooks/useWhereFilter';
 
@@ -29,7 +30,149 @@ function setup(
   return { hook, applyWhereFilter };
 }
 
+function deferredResponse() {
+  let resolve = (_value: string | null): void => {
+    throw new Error('Deferred response has not been initialized');
+  };
+  const promise = new Promise<string | null>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
+const filterActions: {
+  name: string;
+  trigger: (filter: ReturnType<typeof useWhereFilter>) => void;
+  clause: string;
+}[] = [
+  {
+    name: 'Enter',
+    trigger: (filter) =>
+      filter.whereKeyDown({ key: 'Enter' } as React.KeyboardEvent<HTMLInputElement>),
+    clause: 'id = 1',
+  },
+  { name: '適用', trigger: (filter) => filter.whereApply(), clause: 'id = 1' },
+  { name: '解除', trigger: (filter) => filter.whereClear(), clause: '' },
+  { name: '空入力', trigger: (filter) => filter.whereChange(''), clause: '' },
+];
+
+const filteredQuery: SetupProps = {
+  activeQueryId: 'q1',
+  queryConnectionId: 'c1',
+  storedWhereClause: 'id = 1',
+};
+
 describe('useWhereFilter', () => {
+  it('クエリ切り替え直後の最初のコミットから新しい WHERE 句とエラー状態を表示する', () => {
+    const commits: { queryId: string | null; whereClause: string; error: string | null }[] = [];
+    const applyWhereFilter = vi.fn().mockResolvedValue(null);
+    const hook = renderHook(
+      (props: SetupProps) => {
+        const filter = useWhereFilter({ ...props, applyWhereFilter });
+        useLayoutEffect(() => {
+          commits.push({
+            queryId: props.activeQueryId,
+            whereClause: filter.whereClause,
+            error: filter.whereFilterError,
+          });
+        });
+        return filter;
+      },
+      { initialProps: { activeQueryId: 'q1', queryConnectionId: 'c1', storedWhereClause: '' } }
+    );
+
+    act(() => {
+      hook.result.current.setWhereClause('age > 18');
+      hook.result.current.setWhereFilterError('syntax error');
+    });
+    commits.length = 0;
+
+    hook.rerender({
+      activeQueryId: 'q2',
+      queryConnectionId: 'c1',
+      storedWhereClause: 'status = 1',
+    });
+
+    expect(commits).toEqual([{ queryId: 'q2', whereClause: 'status = 1', error: null }]);
+    expect(applyWhereFilter).not.toHaveBeenCalled();
+  });
+
+  it.each(filterActions)(
+    '$name: タブ切替後の古いエラーを表示しない',
+    async ({ trigger, clause }) => {
+      const { hook, applyWhereFilter } = setup(filteredQuery);
+      const previousResponse = deferredResponse();
+      applyWhereFilter.mockReturnValueOnce(previousResponse.promise);
+
+      act(() => trigger(hook.result.current));
+      expect(applyWhereFilter).toHaveBeenCalledWith('q1', 'c1', clause);
+
+      hook.rerender({ ...filteredQuery, activeQueryId: 'q2', storedWhereClause: 'status = 1' });
+      await act(async () => previousResponse.resolve('q1 error'));
+
+      expect(hook.result.current.whereFilterError).toBeNull();
+      expect(hook.result.current.whereClause).toBe('status = 1');
+    }
+  );
+
+  it.each(filterActions)(
+    '$name: 同じタブのエラーは再描画後も表示する',
+    async ({ trigger, clause }) => {
+      const { hook, applyWhereFilter } = setup(filteredQuery);
+      const currentResponse = deferredResponse();
+      applyWhereFilter.mockReturnValueOnce(currentResponse.promise);
+
+      act(() => trigger(hook.result.current));
+      expect(applyWhereFilter).toHaveBeenCalledWith('q1', 'c1', clause);
+
+      hook.rerender({ ...filteredQuery });
+      await act(async () => currentResponse.resolve('current error'));
+      expect(hook.result.current.whereFilterError).toBe('current error');
+    }
+  );
+
+  it('空入力による解除が後から成功しても、切替先タブのエラーを消さない', async () => {
+    const { hook, applyWhereFilter } = setup(filteredQuery);
+    const previousResponse = deferredResponse();
+    applyWhereFilter.mockReturnValueOnce(previousResponse.promise);
+    act(() => hook.result.current.whereChange(''));
+
+    hook.rerender({ ...filteredQuery, activeQueryId: 'q2', storedWhereClause: 'status = 1' });
+    applyWhereFilter.mockResolvedValueOnce('q2 error');
+    await act(async () => hook.result.current.whereApply());
+    expect(hook.result.current.whereFilterError).toBe('q2 error');
+
+    await act(async () => previousResponse.resolve(null));
+    expect(hook.result.current.whereFilterError).toBe('q2 error');
+  });
+
+  it('A→B→Aと戻っても、以前のAの応答が現在のAのエラーを上書きしない', async () => {
+    const { hook, applyWhereFilter } = setup(filteredQuery);
+    const previousResponse = deferredResponse();
+    applyWhereFilter.mockReturnValueOnce(previousResponse.promise);
+    act(() => hook.result.current.whereApply());
+
+    hook.rerender({ ...filteredQuery, activeQueryId: 'q2' });
+    hook.rerender(filteredQuery);
+    applyWhereFilter.mockResolvedValueOnce('current q1 error');
+    await act(async () => hook.result.current.whereApply());
+    expect(hook.result.current.whereFilterError).toBe('current q1 error');
+
+    await act(async () => previousResponse.resolve('previous q1 error'));
+    expect(hook.result.current.whereFilterError).toBe('current q1 error');
+  });
+
+  it('同じタブでは空入力による解除が成功するとエラーが消える', async () => {
+    const { hook, applyWhereFilter } = setup(filteredQuery);
+    applyWhereFilter.mockResolvedValueOnce('current error');
+    await act(async () => hook.result.current.whereApply());
+    expect(hook.result.current.whereFilterError).toBe('current error');
+
+    applyWhereFilter.mockResolvedValueOnce(null);
+    await act(async () => hook.result.current.whereChange(''));
+    expect(hook.result.current.whereFilterError).toBeNull();
+  });
+
   it('アクティブクエリが切り替わると storedWhereClause に同期する', () => {
     const { hook } = setup();
 

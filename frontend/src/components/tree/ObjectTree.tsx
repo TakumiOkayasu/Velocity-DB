@@ -14,7 +14,7 @@ import {
   type FolderTreeNode,
   groupProfilesByFolder,
 } from '../../utils/groupProfilesByFolder';
-import { useFirstRenderMark } from '../../utils/perfMarks';
+import { RenderMeasure } from '../../utils/perfMarks';
 import { pruneCollapsedFolders } from '../../utils/pruneCollapsedFolders';
 import type { ExpandableType } from '../../utils/treeNode';
 import { DialogOverlay } from '../common/DialogOverlay';
@@ -27,8 +27,15 @@ interface ObjectTreeProps {
   onTableOpen?: (tableName: string, tableType: ExpandableType, connectionId?: string) => void;
 }
 
-export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
-  useFirstRenderMark('object-tree');
+export function ObjectTree(props: ObjectTreeProps) {
+  return (
+    <RenderMeasure target="object-tree">
+      <ObjectTreeContent {...props} />
+    </RenderMeasure>
+  );
+}
+
+function ObjectTreeContent({ filter, onTableOpen }: ObjectTreeProps) {
   const { connections, profileVersion } = useConnectionStore(
     useShallow((state) => ({
       connections: state.connections,
@@ -43,22 +50,36 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
     reportResult,
   } = useConnectionFeedback();
   const attemptRef = useRef(0);
-  const [profiles, setProfiles] = useState<SavedConnectionProfile[]>([]);
+  const [profileTree, setProfileTree] = useState(() => groupProfilesByFolder([]));
   const [confirmingProfile, setConfirmingProfile] = useState<SavedConnectionProfile | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [previousTree, setPreviousTree] = useState(profileTree);
+
+  // Prune against the tree React will render, not intermediate batched responses.
+  if (previousTree !== profileTree) {
+    setPreviousTree(profileTree);
+    const next = pruneCollapsedFolders(collapsedFolders, collectFolderPaths(profileTree.folders));
+    if (next) setCollapsedFolders(next);
+  }
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- profileVersion is an intentional re-fetch trigger
   useEffect(() => {
+    let ignore = false;
     const fetchProfiles = async () => {
       try {
         const result = await connectionProfileProvider.getConnectionProfiles();
-        setProfiles(result.profiles.map(normalizeProfile));
+        // A newer profileVersion may start another request before this one resolves.
+        if (ignore) return;
+        setProfileTree(groupProfilesByFolder(result.profiles.map(normalizeProfile)));
       } catch (error) {
         console.error('Failed to fetch profiles:', error);
       }
     };
     fetchProfiles();
+    return () => {
+      ignore = true;
+    };
   }, [profileVersion]);
 
   // Lookup map: profile.id → active Connection. Profile-derived connections carry profileId
@@ -71,15 +92,6 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
     }
     return map;
   }, [connections]);
-
-  const profileTree = useMemo(() => groupProfilesByFolder(profiles), [profiles]);
-
-  // Drop collapsed state for folders that no longer exist, so a recreated
-  // folder of the same name doesn't inherit a stale "closed" flag.
-  useEffect(() => {
-    const existing = collectFolderPaths(profileTree.folders);
-    setCollapsedFolders((prev) => pruneCollapsedFolders(prev, existing) ?? prev);
-  }, [profileTree]);
 
   const toggleFolder = useCallback((folderPath: string) => {
     setCollapsedFolders((prev) => {
@@ -184,7 +196,9 @@ export function ObjectTree({ filter, onTableOpen }: ObjectTreeProps) {
       {profileTree.folders.map((node) => renderFolder(node, 0))}
       {profileTree.rootProfiles.map(renderProfile)}
 
-      {profiles.length === 0 && <div className={styles.noConnection}>接続なし</div>}
+      {profileTree.folders.length === 0 && profileTree.rootProfiles.length === 0 && (
+        <div className={styles.noConnection}>接続なし</div>
+      )}
 
       {/* Connection confirmation dialog */}
       {confirmingProfile && (

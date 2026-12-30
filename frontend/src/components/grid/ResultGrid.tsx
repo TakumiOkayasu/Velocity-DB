@@ -20,7 +20,7 @@ import { type ColumnMeta, type GridViewMode, isNumericType, type RowData } from 
 import { parseErrorMessage } from '../../utils/errorParser';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { log, logger } from '../../utils/logger';
-import { useFirstRenderMark } from '../../utils/perfMarks';
+import { RenderMeasure } from '../../utils/perfMarks';
 import { getStatementType } from '../../utils/sql/statement-type';
 import { QueryConfirmDialog } from '../dialogs/QueryConfirmDialog';
 import { GridFilterBar } from './GridFilterBar';
@@ -67,8 +67,15 @@ interface ResultGridProps {
   excludeDataView?: boolean;
 }
 
-function ResultGridInner({ queryId, excludeDataView = false }: ResultGridProps = {}) {
-  useFirstRenderMark('result-grid');
+function ResultGridInner(props: ResultGridProps = {}) {
+  return (
+    <RenderMeasure target="result-grid">
+      <ResultGridContent {...props} />
+    </RenderMeasure>
+  );
+}
+
+function ResultGridContent({ queryId, excludeDataView = false }: ResultGridProps = {}) {
   const gridSettings = useGridSettings();
   // --- Store subscriptions ---
   const activeQueryId = useQueryStore((state) => state.activeQueryId);
