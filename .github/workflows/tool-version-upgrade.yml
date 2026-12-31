@@ -51,109 +51,27 @@ jobs:
 
       - name: Read current versions
         id: current
-        run: |
-          # Bun: exact version from the shared tool configuration
-          BUN=$(python3 scripts/update_mise_tool.py current bun)
-          echo "bun=$BUN" >> "$GITHUB_OUTPUT"
-          echo "Current Bun: $BUN"
-
-          # vcpkg: from vcpkg.json
-          VCPKG=$(grep '"builtin-baseline"' vcpkg.json | grep -oP '[0-9a-f]{40}')
-          echo "vcpkg=$VCPKG" >> "$GITHUB_OUTPUT"
-          echo "Current vcpkg baseline: $VCPKG"
-
-          # clang-format: exact LLVM release from the shared project config
-          CLANG=$(python3 -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["tools"]["github:llvm/llvm-project"]["version"])')
-          echo "clang=$CLANG" >> "$GITHUB_OUTPUT"
-          echo "Current clang-format: $CLANG"
+        run: python3 -m scripts.tool_version_upgrade current
 
       - name: Fetch latest versions
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # Bun: latest release from oven-sh/bun
-          BUN=$(gh api repos/oven-sh/bun/releases/latest --jq '.tag_name' | sed 's/^bun-v//')
-          echo "bun=$BUN" >> "$GITHUB_OUTPUT"
-          echo "Latest Bun: $BUN"
-
-          # vcpkg: HEAD commit SHA of default branch
-          VCPKG_DEFAULT=$(gh api repos/microsoft/vcpkg --jq '.default_branch') || { echo "::error::Failed to get vcpkg default branch"; exit 1; }
-          [[ -z "$VCPKG_DEFAULT" ]] && { echo "::error::vcpkg default_branch is empty"; exit 1; }
-          VCPKG=$(gh api "repos/microsoft/vcpkg/git/refs/heads/${VCPKG_DEFAULT}" --jq '.object.sha') || { echo "::error::Failed to get vcpkg HEAD SHA for branch '${VCPKG_DEFAULT}'"; exit 1; }
-          [[ -z "$VCPKG" ]] && { echo "::error::vcpkg HEAD SHA is empty"; exit 1; }
-          echo "vcpkg=$VCPKG" >> "$GITHUB_OUTPUT"
-          echo "Latest vcpkg baseline: $VCPKG"
-
-          # vcpkg: commit date for staleness check (Commits API is fine here — SHA lookup, not branch name)
-          VCPKG_CURRENT_DATE=$(gh api "repos/microsoft/vcpkg/commits/${{ steps.current.outputs.vcpkg }}" --jq '.commit.committer.date' 2>/dev/null || echo "")
-          echo "vcpkg_current_date=$VCPKG_CURRENT_DATE" >> "$GITHUB_OUTPUT"
-          echo "Current vcpkg commit date: $VCPKG_CURRENT_DATE"
-
-          # clang-format: latest stable LLVM release
-          CLANG=$(gh api repos/llvm/llvm-project/releases --jq '
-            [.[] | select(.tag_name | startswith("llvmorg-")) | select(.prerelease == false)]
-            | first | .tag_name' | sed 's/llvmorg-//')
-          echo "clang=$CLANG" >> "$GITHUB_OUTPUT"
-          echo "Latest clang-format: $CLANG"
+          CURRENT_VCPKG: ${{ steps.current.outputs.vcpkg }}
+        run: python3 -m scripts.tool_version_upgrade latest
 
       - name: Compare versions
         id: compare
         env:
           INPUT_TOOL: ${{ inputs.tool || 'all' }}
-        run: |
-          # Bun
-          if [[ "$INPUT_TOOL" == "all" || "$INPUT_TOOL" == "bun" ]]; then
-            if [[ "${{ steps.current.outputs.bun }}" != "${{ steps.latest.outputs.bun }}" ]]; then
-              echo "bun=true" >> "$GITHUB_OUTPUT"
-              echo "Bun needs update: ${{ steps.current.outputs.bun }} -> ${{ steps.latest.outputs.bun }}"
-            else
-              echo "bun=false" >> "$GITHUB_OUTPUT"
-              echo "Bun is up to date"
-            fi
-          else
-            echo "bun=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # vcpkg (with 14-day staleness threshold)
-          if [[ "$INPUT_TOOL" == "all" || "$INPUT_TOOL" == "vcpkg" ]]; then
-            if [[ "${{ steps.current.outputs.vcpkg }}" != "${{ steps.latest.outputs.vcpkg }}" ]]; then
-              CURRENT_DATE="${{ steps.latest.outputs.vcpkg_current_date }}"
-              if [[ -n "$CURRENT_DATE" ]]; then
-                CURRENT_EPOCH=$(date -d "$CURRENT_DATE" +%s 2>/dev/null || echo 0)
-                NOW_EPOCH=$(date +%s)
-                DAYS_OLD=$(( (NOW_EPOCH - CURRENT_EPOCH) / 86400 ))
-                if [[ "$DAYS_OLD" -ge 14 ]]; then
-                  echo "vcpkg=true" >> "$GITHUB_OUTPUT"
-                  echo "vcpkg baseline is ${DAYS_OLD} days old, updating"
-                else
-                  echo "vcpkg=false" >> "$GITHUB_OUTPUT"
-                  echo "vcpkg baseline is only ${DAYS_OLD} days old, skipping (threshold: 14 days)"
-                fi
-              else
-                echo "vcpkg=true" >> "$GITHUB_OUTPUT"
-                echo "Could not determine vcpkg baseline age, updating"
-              fi
-            else
-              echo "vcpkg=false" >> "$GITHUB_OUTPUT"
-              echo "vcpkg is up to date"
-            fi
-          else
-            echo "vcpkg=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # clang-format
-          if [[ "$INPUT_TOOL" == "all" || "$INPUT_TOOL" == "clang-format" ]]; then
-            if [[ "${{ steps.current.outputs.clang }}" != "${{ steps.latest.outputs.clang }}" ]]; then
-              echo "clang=true" >> "$GITHUB_OUTPUT"
-              echo "clang-format needs update: ${{ steps.current.outputs.clang }} -> ${{ steps.latest.outputs.clang }}"
-            else
-              echo "clang=false" >> "$GITHUB_OUTPUT"
-              echo "clang-format is up to date"
-            fi
-          else
-            echo "clang=false" >> "$GITHUB_OUTPUT"
-          fi
+          CURRENT_BUN: ${{ steps.current.outputs.bun }}
+          LATEST_BUN: ${{ steps.latest.outputs.bun }}
+          CURRENT_VCPKG: ${{ steps.current.outputs.vcpkg }}
+          LATEST_VCPKG: ${{ steps.latest.outputs.vcpkg }}
+          CURRENT_CLANG: ${{ steps.current.outputs.clang }}
+          LATEST_CLANG: ${{ steps.latest.outputs.clang }}
+          VCPKG_CURRENT_DATE: ${{ steps.latest.outputs.vcpkg_current_date }}
+        run: python3 -m scripts.tool_version_upgrade compare
 
       - name: Plan coupled Vite+ update
         id: vite-plus
@@ -204,14 +122,7 @@ jobs:
         id: check-pr
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          EXISTING=$(gh pr list --search "head:chore/upgrade-bun- is:open" --json number --jq '.[0].number // empty')
-          if [[ -n "$EXISTING" ]]; then
-            echo "PR #${EXISTING} already open for Bun. Skipping."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 -m scripts.tool_version_upgrade check-pr bun
 
       - name: Setup mise
         if: steps.check-pr.outputs.skip == 'false'
@@ -305,14 +216,7 @@ jobs:
         id: check-pr
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $existing = gh pr list --search "head:chore/upgrade-vcpkg- is:open" --json number --jq '.[0].number // empty'
-          if ($existing) {
-            Write-Host "PR #$existing already open for vcpkg. Skipping."
-            echo "skip=true" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "skip=false" >> $env:GITHUB_OUTPUT
-          }
+        run: python -m scripts.tool_version_upgrade check-pr vcpkg
 
       - name: Update vcpkg baseline
         if: steps.check-pr.outputs.skip == 'false'
@@ -461,14 +365,7 @@ jobs:
         id: check-pr
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          EXISTING=$(gh pr list --search "head:chore/upgrade-clang-format- is:open" --json number --jq '.[0].number // empty')
-          if [[ -n "$EXISTING" ]]; then
-            echo "PR #${EXISTING} already open for clang-format. Skipping."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 -m scripts.tool_version_upgrade check-pr clang-format
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.check-pr.outputs.skip == 'false'
