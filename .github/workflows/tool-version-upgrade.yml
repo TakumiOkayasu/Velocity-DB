@@ -16,6 +16,7 @@ on:
           - bun
           - vcpkg
           - clang-format
+          - vite-plus
 
 permissions:
   contents: write
@@ -45,6 +46,8 @@ jobs:
       clang_needs_update: ${{ steps.compare.outputs.clang }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
 
       - name: Read current versions
         id: current
@@ -152,13 +155,47 @@ jobs:
             echo "clang=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Plan coupled Vite+ update
+        id: vite-plus
+        if: github.ref == 'refs/heads/main' && (inputs.tool == 'all' || inputs.tool == 'vite-plus' || github.event_name == 'schedule')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.update_vite_plus plan "$RUNNER_TEMP/vite-plus-plan.json" --github-output "$GITHUB_OUTPUT"
+
+      - name: Install locked Bun for Vite+ lockfile
+        if: steps.vite-plus.outputs.update == 'true'
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
+          minimum_release_age: 24h
+          install_args: --locked bun
+
+      - name: Resolve and audit the proposed lockfile
+        if: steps.vite-plus.outputs.update == 'true'
+        run: python3 -m scripts.update_vite_plus prepare "$RUNNER_TEMP/vite-plus-plan.json"
+
+      # Reuse the existing App token only after resolution. PR events trigger normal CI.
+      - name: Create short-lived token for Vite+ PR
+        id: vite-plus-app-token
+        if: steps.vite-plus.outputs.update == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Open draft Vite+ PR
+        if: steps.vite-plus.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ steps.vite-plus-app-token.outputs.token }}
+        run: python3 -m scripts.update_vite_plus publish "$RUNNER_TEMP/vite-plus-plan.json"
+
   # ==========================================================
   # Upgrade Bun
   # ==========================================================
   upgrade-bun:
     name: Upgrade Bun
     needs: detect-versions
-    if: needs.detect-versions.outputs.bun_needs_update == 'true'
+    if: ${{ !cancelled() && needs.detect-versions.outputs.bun_needs_update == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -256,7 +293,7 @@ jobs:
   upgrade-vcpkg:
     name: Upgrade vcpkg Baseline
     needs: detect-versions
-    if: needs.detect-versions.outputs.vcpkg_needs_update == 'true'
+    if: ${{ !cancelled() && needs.detect-versions.outputs.vcpkg_needs_update == 'true' }}
     runs-on: windows-latest
     env:
       VCPKG_ROOT: ${{ github.workspace }}\vcpkg
@@ -406,7 +443,7 @@ jobs:
   upgrade-clang-format:
     name: Upgrade clang-format
     needs: detect-versions
-    if: needs.detect-versions.outputs.clang_needs_update == 'true'
+    if: ${{ !cancelled() && needs.detect-versions.outputs.clang_needs_update == 'true' }}
     runs-on: ubuntu-latest
     steps:
       # Use the existing short-lived App token so the update PR triggers CI.
