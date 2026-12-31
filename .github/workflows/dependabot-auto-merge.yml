@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     # Only run on Dependabot PRs
     if: github.actor == 'dependabot[bot]'
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
 
     steps:
       - name: Checkout code
@@ -37,7 +39,7 @@ jobs:
           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
           steps.metadata.outputs.update-type == 'version-update:semver-patch'
         run: |
-          gh pr checks "${{ github.event.pull_request.number }}" --required --watch --fail-fast
+          gh pr checks "$PR_NUMBER" --required --watch --fail-fast
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -46,7 +48,7 @@ jobs:
           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
           steps.metadata.outputs.update-type == 'version-update:semver-patch'
         run: |
-          gh pr merge --squash "${{ github.event.pull_request.number }}"
+          gh pr merge --squash "$PR_NUMBER"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -54,7 +56,7 @@ jobs:
         # Request review from TakumiOkayasu for major updates
         if: steps.metadata.outputs.update-type == 'version-update:semver-major'
         run: |
-          gh pr edit "${{ github.event.pull_request.number }}" --add-reviewer TakumiOkayasu
-          gh pr comment "${{ github.event.pull_request.number }}" --body "⚠️ This is a **major version update**. @TakumiOkayasu please review manually before merging."
+          gh pr edit "$PR_NUMBER" --add-reviewer TakumiOkayasu
+          gh pr comment "$PR_NUMBER" --body "⚠️ This is a **major version update**. @TakumiOkayasu please review manually before merging."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

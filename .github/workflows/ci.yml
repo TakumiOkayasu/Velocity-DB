@@ -188,9 +188,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Require all frontend platforms to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.build-frontend-platform.result }}
         run: >-
           python3 scripts/check_ci_results.py
-          --frontend-result "${{ needs.build-frontend-platform.result }}"
+          --frontend-result "$FRONTEND_RESULT"
 
   # Backend build on Windows (depends on C++ lint only)
   build-backend:
@@ -286,10 +288,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Check all jobs passed
+        env:
+          LINT_CPP_RESULT: ${{ needs.lint-cpp.result }}
+          LINT_FRONTEND_RESULT: ${{ needs.lint-frontend.result }}
+          BUILD_FRONTEND_RESULT: ${{ needs.build-frontend.result }}
+          BUILD_BACKEND_RESULT: ${{ needs.build-backend.result }}
+          BACKEND_REQUIRED: ${{ needs.lint-cpp.outputs.backend-required }}
         run: >-
           python3 scripts/check_ci_results.py
-          --lint-cpp "${{ needs.lint-cpp.result }}"
-          --lint-frontend "${{ needs.lint-frontend.result }}"
-          --build-frontend "${{ needs.build-frontend.result }}"
-          --build-backend "${{ needs.build-backend.result }}"
-          --backend-required "${{ needs.lint-cpp.outputs.backend-required }}"
+          --lint-cpp "$LINT_CPP_RESULT"
+          --lint-frontend "$LINT_FRONTEND_RESULT"
+          --build-frontend "$BUILD_FRONTEND_RESULT"
+          --build-backend "$BUILD_BACKEND_RESULT"
+          --backend-required "$BACKEND_REQUIRED"
