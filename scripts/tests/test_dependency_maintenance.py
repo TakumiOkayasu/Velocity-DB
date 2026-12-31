@@ -2,7 +2,12 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from email.message import Message
+from io import BytesIO
 from subprocess import CompletedProcess
+from unittest.mock import Mock
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
 import pytest
 
@@ -10,6 +15,84 @@ from scripts import dependency_audit as audit
 from scripts import update_vite_plus as upgrade
 
 NOW = datetime(2026, 12, 31, tzinfo=UTC)
+
+
+@pytest.fixture
+def registry_transport(monkeypatch):
+    upgrade.fetch_package.cache_clear()
+    transport = Mock()
+    monkeypatch.setattr(HTTPSHandler, "https_open", transport)
+    monkeypatch.setattr("urllib.request.getproxies", lambda: {})
+    monkeypatch.setattr(
+        "socket.create_connection",
+        Mock(side_effect=AssertionError("Unexpected network connection")),
+    )
+    yield transport
+    upgrade.fetch_package.cache_clear()
+
+
+def registry_response(transport, status=200, body=b'{"dist-tags": {"latest": "1.2.0"}}'):
+    response = addinfourl(BytesIO(body), Message(), "https://registry.npmjs.org/vite-plus", status)
+    response.msg = "Test response"
+    transport.return_value = response
+    return response
+
+
+@pytest.mark.parametrize(
+    ("name", "url"),
+    [
+        ("vite-plus", "https://registry.npmjs.org/vite-plus"),
+        (
+            "@voidzero-dev/vite-plus-core",
+            "https://registry.npmjs.org/%40voidzero-dev%2Fvite-plus-core",
+        ),
+        ("vitest", "https://registry.npmjs.org/vitest"),
+        ("@vitest/coverage-v8", "https://registry.npmjs.org/%40vitest%2Fcoverage-v8"),
+    ],
+)
+def test_registry_fetch_uses_only_expected_https_url(registry_transport, name, url):
+    response = registry_response(registry_transport)
+    metadata = upgrade.fetch_package(name)
+    assert metadata == {"dist-tags": {"latest": "1.2.0"}}
+    assert upgrade.fetch_package(name) is metadata
+    registry_transport.assert_called_once()
+    request = registry_transport.call_args.args[0]
+    assert request.full_url == url
+    assert request.get_method() == "GET"
+    assert request.timeout == 30
+    assert response.closed
+
+
+@pytest.mark.parametrize("name", ["vite", "not-in-maintenance-scope"])
+def test_registry_rejects_unknown_package_before_connecting(registry_transport, name):
+    with pytest.raises(ValueError, match="Unsupported package"):
+        upgrade.fetch_package(name)
+    registry_transport.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308, 404, 503])
+def test_registry_rejects_non_success_without_following_redirect(registry_transport, status):
+    response = registry_response(registry_transport, status, body=b"not JSON")
+    # A normal redirect is sufficient to test the request boundary.
+    response.headers["Location"] = "https://registry.npmjs.org/vitest"
+    with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+        upgrade.fetch_package("vite-plus")
+    registry_transport.assert_called_once()
+    assert response.closed
+
+
+def test_registry_failure_is_not_cached_and_response_is_closed(registry_transport):
+    response = registry_response(registry_transport, body=b"not JSON")
+    with pytest.raises(json.JSONDecodeError):
+        upgrade.fetch_package("vite-plus")
+    assert response.closed
+    registry_transport.side_effect = TimeoutError("network timed out")
+    with pytest.raises(TimeoutError):
+        upgrade.fetch_package("vite-plus")
+    registry_transport.side_effect = None
+    registry_response(registry_transport)
+    assert upgrade.fetch_package("vite-plus") == {"dist-tags": {"latest": "1.2.0"}}
+    assert registry_transport.call_count == 3
 
 
 def packument(latest, releases):
