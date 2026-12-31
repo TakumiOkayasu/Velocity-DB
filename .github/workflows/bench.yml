@@ -59,16 +59,9 @@ jobs:
             cmake-bench-${{ runner.os }}-${{ env.VELOCITYDB_TOOLCHAIN_KEY }}-${{ inputs.build_type }}-
 
       - name: Configure CMake
-        # Inline ${{ inputs.build_type }} (workflow-time expansion) instead of
-        # `$env:BUILD_TYPE` — PowerShell can leave `$env:VAR` unexpanded inside
-        # `-DKEY=$env:VAR` argument tokens, causing the literal string to flow
-        # into CMake and break generator expressions ($<CONFIG:$env:BUILD_TYPE>).
-        run: |
-          cmake -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=${{ inputs.build_type }} `
-            -DBUILD_TESTS=ON `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: uv run --locked --no-dev python -m scripts.configure_bench
 
       - name: Build (parallel)
         run: cmake --build build --parallel
@@ -128,16 +121,9 @@ jobs:
           uv run scripts/perf/setup_million_row_fixture.py postgres --conn "postgresql://postgres@localhost:5432/postgres"
 
       - name: Configure CMake
-        # Inline ${{ inputs.build_type }} (workflow-time expansion) instead of
-        # `$env:BUILD_TYPE` — PowerShell can leave `$env:VAR` unexpanded inside
-        # `-DKEY=$env:VAR` argument tokens, causing the literal string to flow
-        # into CMake and break generator expressions ($<CONFIG:$env:BUILD_TYPE>).
-        run: |
-          cmake -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=${{ inputs.build_type }} `
-            -DBUILD_TESTS=ON `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: uv run --locked --no-dev python -m scripts.configure_bench
 
       - name: Build (parallel)
         run: cmake --build build --parallel
