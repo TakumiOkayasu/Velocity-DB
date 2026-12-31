@@ -143,7 +143,7 @@ CIのmise-action指定も更新し、lock形式と両OSの互換性を確認す�
 [security update時の除外処理](https://github.com/dependabot/dependabot-core/blob/cbabeb7b1671021a093ac3990c9e0ac17dc20fdd/common/lib/dependabot/config/ignore_condition.rb#L40-L46)、
 [Bun aliasの既存テスト](https://github.com/dependabot/dependabot-core/blob/cbabeb7b1671021a093ac3990c9e0ac17dc20fdd/bun/spec/dependabot/bun/file_parser_spec.rb#L398-L409)を参照する。
 
-次の順序で通常更新する。
+手動で更新する場合は、次の順序で進める。
 
 1. **更新より先に互換性検証Issueを作る。** 対象バージョンの
    [公式リリース](https://github.com/voidzero-dev/vite-plus/releases)と公開済みの
@@ -166,6 +166,24 @@ CIのmise-action指定も更新し、lock形式と両OSの互換性を確認す�
 4. 検証Issueとローカル結果を参照する**draft PR**を作成し、そのhead SHAに対する
    Windows/Linuxのlint・build・testとCI対象のbrowser smokeが成功したことを記録する。
    通常の依存更新とは分け、Dependabotブランチの修正による自動マージを避ける。
+
+#### 通常更新の自動追従と定期監査
+
+既存の `Tool Version Upgrade` (月曜01:00 JST) は、Vite+の最新安定版と
+その直前の安定版のうち、連動する4依存が公開後7日以上経過した最も新しい版を候補とする。
+現行版より古い版、開発版、浮動指定は選ばない。更新候補を用意できない場合は変更しない。
+
+互換性検証Issueを先に用意し、固定Bunでスクリプトを実行せずlockfileを生成する。
+既知の脆弱性が増える場合や連動依存に既知の脆弱性が残る場合、監査が失敗する場合は
+PRを作らない。既存の短命GitHub AppトークンはPR作成時に限って使用し、
+既存CIでlint・build・test・browser smokeを検証する。自動マージは行わない。
+同じ更新のPRがある場合や互換性検証Issueが閉じられている場合は再提案しない。
+手動実行は `Tool Version Upgrade` の `vite-plus` を選択する。
+
+既存の `Security Scan` (毎日00:00 JST) はルートとfrontendの両方の
+`bun.lock` を固定Bunで監査する。インストールは行わず、終了コード0は検出なし、
+1は既知の脆弱性あり、2は監査失敗を示す (いずれも0以外は失敗扱い)。
+緊急のセキュリティ修正は7日間の待機を設けず手動でPRを作成し、既存CIで検証する。
 
 ### miseのLLVMセットアップ
 
