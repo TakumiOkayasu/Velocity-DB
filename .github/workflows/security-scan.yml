@@ -9,6 +9,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/security-scan.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/dependabot-auto-merge.yml'
+      - 'scripts/tests/test_workflow_inputs.py'
       - '.github/workflows/bench.yml'
       - 'scripts/configure_bench.py'
       - 'scripts/tests/test_benchmark_configuration.py'
