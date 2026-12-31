@@ -2,7 +2,9 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from subprocess import CompletedProcess
+from unittest.mock import Mock
 
 import pytest
 
@@ -10,6 +12,87 @@ from scripts import dependency_audit as audit
 from scripts import update_vite_plus as upgrade
 
 NOW = datetime(2026, 12, 31, tzinfo=UTC)
+
+
+@pytest.fixture
+def registry_connection(monkeypatch):
+    upgrade.fetch_package.cache_clear()
+    connection = Mock()
+    factory = Mock(return_value=connection)
+    monkeypatch.setattr(upgrade, "HTTPSConnection", factory, raising=False)
+    # Keep the pre-fix code offline during the regression test.
+    monkeypatch.setattr(
+        upgrade, "urlopen", Mock(side_effect=RuntimeError("Unexpected URL opener")), raising=False
+    )
+    yield factory, connection
+    upgrade.fetch_package.cache_clear()
+
+
+def registry_response(connection, status=200, body=b'{"dist-tags": {"latest": "1.2.0"}}'):
+    response = BytesIO(body)
+    response.status = status
+    connection.getresponse.return_value = response
+    return response
+
+
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("vite-plus", "/vite-plus"),
+        ("@voidzero-dev/vite-plus-core", "/%40voidzero-dev%2Fvite-plus-core"),
+        ("vitest", "/vitest"),
+        ("@vitest/coverage-v8", "/%40vitest%2Fcoverage-v8"),
+    ],
+)
+def test_registry_fetch_uses_only_expected_https_host_and_path(registry_connection, name, path):
+    factory, connection = registry_connection
+    response = registry_response(connection)
+    metadata = upgrade.fetch_package(name)
+    assert metadata == {"dist-tags": {"latest": "1.2.0"}}
+    assert upgrade.fetch_package(name) is metadata
+    factory.assert_called_once_with("registry.npmjs.org", timeout=30)
+    connection.request.assert_called_once_with("GET", path, headers={"Accept": "application/json"})
+    connection.getresponse.assert_called_once_with()
+    connection.close.assert_called_once_with()
+    assert response.closed
+
+
+@pytest.mark.parametrize("name", ["vite", "not-in-maintenance-scope"])
+def test_registry_rejects_unknown_package_before_connecting(registry_connection, name):
+    factory, _ = registry_connection
+    with pytest.raises(ValueError, match="Unsupported package"):
+        upgrade.fetch_package(name)
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308, 404, 503])
+def test_registry_rejects_non_success_without_following_redirect(registry_connection, status):
+    factory, connection = registry_connection
+    response = registry_response(connection, status)
+    with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+        upgrade.fetch_package("vite-plus")
+    factory.assert_called_once()
+    connection.request.assert_called_once()
+    connection.close.assert_called_once_with()
+    assert response.closed
+
+
+def test_registry_failure_is_not_cached_and_connection_is_closed(registry_connection):
+    factory, connection = registry_connection
+    response = registry_response(connection, body=b"not JSON")
+    with pytest.raises(json.JSONDecodeError):
+        upgrade.fetch_package("vite-plus")
+    assert response.closed
+    connection.close.assert_called_once_with()
+    connection.request.side_effect = TimeoutError("network timed out")
+    with pytest.raises(TimeoutError):
+        upgrade.fetch_package("vite-plus")
+    assert connection.close.call_count == 2
+    connection.request.side_effect = None
+    registry_response(connection)
+    assert upgrade.fetch_package("vite-plus") == {"dist-tags": {"latest": "1.2.0"}}
+    assert factory.call_count == 3
+    assert connection.close.call_count == 3
 
 
 def packument(latest, releases):

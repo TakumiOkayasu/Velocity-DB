@@ -6,12 +6,14 @@ import os
 import re
 import subprocess
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from http import HTTPStatus
+from http.client import HTTPSConnection
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import urlopen
 
 from scripts.dependency_audit import Finding, audit_lock, require_pinned_bun
 
@@ -22,7 +24,8 @@ AGE = timedelta(days=7)
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z")
 CORE_PACKAGE = "@voidzero-dev/vite-plus-core"
 ALIAS = f"npm:{CORE_PACKAGE}@"
-COUPLED = {"vite-plus", "vite", CORE_PACKAGE, "vitest", "@vitest/coverage-v8"}
+REGISTRY_PACKAGES = {"vite-plus", CORE_PACKAGE, "vitest", "@vitest/coverage-v8"}
+COUPLED = REGISTRY_PACKAGES | {"vite"}
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -139,8 +142,15 @@ def check_audit(before: set[Finding], after: set[Finding]) -> None:
 
 @cache
 def fetch_package(name: str) -> dict:
-    with urlopen(f"https://registry.npmjs.org/{quote(name, safe='')}", timeout=30) as response:
-        return json.load(response)
+    if name not in REGISTRY_PACKAGES:
+        raise ValueError("Unsupported package")
+    path = f"/{quote(name, safe='')}"
+    with closing(HTTPSConnection("registry.npmjs.org", timeout=30)) as connection:
+        connection.request("GET", path, headers={"Accept": "application/json"})
+        with connection.getresponse() as response:
+            if response.status != HTTPStatus.OK:
+                raise RuntimeError(f"npm registry returned HTTP {response.status}")
+            return json.load(response)
 
 
 def run(*args: str) -> str:

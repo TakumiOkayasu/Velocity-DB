@@ -11,6 +11,7 @@ on:
       - '.github/workflows/security-scan.yml'
       - 'scripts/verify_semgrep_suppression.py'
       - 'scripts/dependency_audit.py'
+      - 'scripts/update_vite_plus.py'
       - 'scripts/tests/test_dependency_maintenance.py'
       - 'scripts/tests/test_semgrep_suppression.py'
       - 'scripts/_lib/build.py'
