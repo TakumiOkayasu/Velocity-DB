@@ -9,6 +9,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/security-scan.yml'
+      - '.github/workflows/bench.yml'
+      - 'scripts/configure_bench.py'
+      - 'scripts/tests/test_benchmark_configuration.py'
       - 'scripts/verify_semgrep_suppression.py'
       - 'scripts/dependency_audit.py'
       - 'scripts/update_vite_plus.py'
