@@ -45,9 +45,10 @@ def test_invalid_existing_baseline_is_not_replaced(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_ambiguous_baseline_is_not_replaced(tmp_path):
+@pytest.mark.parametrize("first", [OLD, "invalid"])
+def test_ambiguous_baseline_is_not_replaced(tmp_path, first):
     path = tmp_path / "vcpkg.json"
-    before = f'{{"builtin-baseline": "{OLD}", "builtin-baseline": "{NEW}"}}'.encode()
+    before = f'{{"builtin-baseline": "{first}", "builtin-baseline": "{NEW}"}}'.encode()
     path.write_bytes(before)
     with pytest.raises(ValueError, match="one"):
         upgrade.update_vcpkg(path, NEW)
@@ -115,3 +116,15 @@ def test_workflow_preserves_vcpkg_step_order_and_failure_reporting_shell():
         "name: Create PR", 1
     )[0]
     assert "shell: bash" in failure
+
+
+def test_duplicate_baseline_stops_before_bootstrap(tmp_path, monkeypatch):
+    path = tmp_path / "vcpkg.json"
+    path.write_text(
+        f'{{"builtin-baseline": "{OLD}", "builtin-baseline": "{NEW}"}}', encoding="utf-8"
+    )
+    run = Mock()
+    monkeypatch.setattr(upgrade.subprocess, "run", run)
+    with pytest.raises(ValueError, match="one"):
+        upgrade.bootstrap_vcpkg(tmp_path)
+    run.assert_not_called()

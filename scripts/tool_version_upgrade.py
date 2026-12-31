@@ -30,14 +30,26 @@ def exact_sha(value: str) -> str:
     return value
 
 
+def unique_manifest_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Expected one entry per vcpkg manifest key")
+    return result
+
+
+def manifest_baseline(source: bytes) -> str:
+    manifest = json.loads(source, object_pairs_hook=unique_manifest_object)
+    return exact_sha(manifest["builtin-baseline"])
+
+
 def read_vcpkg_baseline(path: Path) -> str:
-    return exact_sha(json.loads(path.read_text(encoding="utf-8"))["builtin-baseline"])
+    return manifest_baseline(path.read_bytes())
 
 
 def update_vcpkg(path: Path, new_sha: str) -> None:
     new_sha = exact_sha(new_sha)
     source = path.read_bytes()
-    old_sha = exact_sha(json.loads(source)["builtin-baseline"])
+    old_sha = manifest_baseline(source)
     pattern = re.compile(rb'("builtin-baseline"\s*:\s*")([0-9a-f]{40})(")')
     matches = list(pattern.finditer(source))
     if len(matches) != 1 or matches[0][2] != old_sha.encode("ascii"):
@@ -69,14 +81,18 @@ def read_current(root: Path) -> dict[str, str]:
     }
 
 
-def gh_api(path: str, query: str) -> str:
+def gh_text(*args: str) -> str:
     result = subprocess.run(
-        ["gh", "api", path, "--jq", query],
+        ["gh", *args],
         check=True,
         capture_output=True,
         encoding="utf-8",
     )
     return result.stdout.removesuffix("\n")
+
+
+def gh_api(path: str, query: str) -> str:
+    return gh_text("api", path, "--jq", query)
 
 
 def release_version(tag: str, prefix: str) -> str:
@@ -147,23 +163,16 @@ def compare_versions(
 
 
 def query_existing_pr(tool: str) -> str:
-    result = subprocess.run(
-        [
-            "gh",
-            "pr",
-            "list",
-            "--search",
-            f"head:chore/upgrade-{tool}- is:open",
-            "--json",
-            "number",
-            "--jq",
-            ".[0].number // empty",
-        ],
-        check=True,
-        capture_output=True,
-        encoding="utf-8",
+    return gh_text(
+        "pr",
+        "list",
+        "--search",
+        f"head:chore/upgrade-{tool}- is:open",
+        "--json",
+        "number",
+        "--jq",
+        ".[0].number // empty",
     )
-    return result.stdout.removesuffix("\n")
 
 
 def existing_pr(tool: str, query=query_existing_pr) -> bool:
