@@ -185,7 +185,7 @@ const diagramState: StateCreator<ERDiagramState> = (set, get) => ({
             },
           });
         } catch (err) {
-          console.warn(`Failed to load columns for ${fullTableName}:`, err);
+          console.warn('Failed to load columns for', `${fullTableName}:`, err);
         }
       }
 

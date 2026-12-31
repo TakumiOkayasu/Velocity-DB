@@ -24,6 +24,8 @@ on:
       - 'scripts/_lib/environment.py'
       - 'scripts/_lib/windows_environment.py'
       - 'scripts/tests/test_vs2026.py'
+      - 'frontend/src/store/erDiagramStore.ts'
+      - 'frontend/src/tests/stores/erDiagramStore.test.ts'
 
 # Cancel in-progress runs for the same branch
 concurrency:
