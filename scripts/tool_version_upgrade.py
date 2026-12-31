@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from scripts._lib import build
 from scripts.update_mise_tool import EXACT_VERSION, current_version
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,30 @@ def exact_sha(value: str) -> str:
 
 def read_vcpkg_baseline(path: Path) -> str:
     return exact_sha(json.loads(path.read_text(encoding="utf-8"))["builtin-baseline"])
+
+
+def update_vcpkg(path: Path, new_sha: str) -> None:
+    new_sha = exact_sha(new_sha)
+    source = path.read_bytes()
+    old_sha = exact_sha(json.loads(source)["builtin-baseline"])
+    pattern = re.compile(rb'("builtin-baseline"\s*:\s*")([0-9a-f]{40})(")')
+    matches = list(pattern.finditer(source))
+    if len(matches) != 1 or matches[0][2] != old_sha.encode("ascii"):
+        raise ValueError("Expected one vcpkg baseline entry")
+    match = matches[0]
+    path.write_bytes(source[: match.start(2)] + new_sha.encode("ascii") + source[match.end(2) :])
+    print(f"Updated vcpkg baseline to {new_sha}")
+
+
+def bootstrap_vcpkg(root: Path) -> None:
+    baseline = read_vcpkg_baseline(root / "vcpkg.json")
+    subprocess.run(
+        ["git", "clone", "--filter=tree:0", build.VCPKG_REPO_URL, "vcpkg"],
+        cwd=root,
+        check=True,
+    )
+    subprocess.run(["git", "-C", "vcpkg", "checkout", baseline], cwd=root, check=True)
+    build._bootstrap_vcpkg(root / "vcpkg", None)
 
 
 def read_current(root: Path) -> dict[str, str]:
@@ -170,11 +195,17 @@ def versions_from_env(prefix: str) -> dict[str, str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("current", "latest", "compare"):
+    for action in ("current", "latest", "compare", "update-vcpkg", "bootstrap-vcpkg"):
         commands.add_parser(action)
     check = commands.add_parser("check-pr")
     check.add_argument("tool", choices=["bun", "vcpkg", "clang-format"])
     args = parser.parse_args()
+    if args.action == "update-vcpkg":
+        update_vcpkg(ROOT / "vcpkg.json", os.environ["NEW_SHA"])
+        return
+    if args.action == "bootstrap-vcpkg":
+        bootstrap_vcpkg(ROOT)
+        return
     if args.action == "current":
         values = read_current(ROOT)
     elif args.action == "latest":
