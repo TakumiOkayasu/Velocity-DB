@@ -127,4 +127,49 @@ describe('erDiagramStore - loadFromDatabase (#512 一括列取得)', () => {
     expect(getColumns).toHaveBeenCalledTimes(2);
     expect(diagramStore.getState().tables).toHaveLength(2);
   });
+  it.each(['Users', 'Rate%summary'])(
+    '列取得の失敗を固定メッセージで記録し、残りのテーブルを読み込む (%s)',
+    async (name) => {
+      const { schemaProvider } = await import('../../api/providers');
+      const { logger } = await import('../../utils/logger');
+      const failure = new Error('columns unavailable');
+      const getTables = vi.fn().mockResolvedValue({
+        tables: [
+          { schema: 'dbo', name, type: 'TABLE' },
+          { schema: 'dbo', name: 'Orders', type: 'TABLE' },
+        ],
+        loadTimeMs: 1,
+      });
+      const getAllColumns = vi.fn().mockResolvedValue([]);
+      const getColumns = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce([pk]);
+      Object.assign(schemaProvider, { getTables, getAllColumns, getColumns });
+
+      const originalInvoke = window.invoke;
+      const invoke = vi.fn().mockResolvedValue(JSON.stringify({ success: true, data: null }));
+      window.invoke = invoke;
+      const warn = vi.spyOn(console, 'warn');
+      logger.clearLogs();
+
+      try {
+        await diagramStore.getState().loadFromDatabase('conn-1', 'db1');
+        await logger.forceFlush();
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(
+          'Failed to load columns for',
+          `dbo.${name}:`,
+          failure
+        );
+        const message = `Failed to load columns for dbo.${name}: ${failure}`;
+        expect(logger.getLogs()).toContain(message);
+        expect(invoke).toHaveBeenCalledWith(expect.stringContaining(message));
+        expect(diagramStore.getState().tables.map((table) => table.id)).toEqual(['dbo.Orders']);
+        expect(diagramStore.getState().error).toBeNull();
+        expect(diagramStore.getState().isLoading).toBe(false);
+      } finally {
+        warn.mockRestore();
+        window.invoke = originalInvoke;
+        logger.clearLogs();
+      }
+    }
+  );
 });
